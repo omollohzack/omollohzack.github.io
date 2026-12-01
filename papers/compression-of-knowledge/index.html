@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#050508">
+<title>Compression of Knowledge: Can a Trillion-Parameter Model Fit in a Gigabyte? — Odiwuor Zacharia Omollo</title>
+<meta name="description" content="A prior-art and feasibility analysis of extreme neural network compression by Odiwuor Zacharia Omollo. Zenodo preprint, November 2026. DOI 10.5281/zenodo.24492922.">
+<link rel="canonical" href="https://omollohzack.github.io/papers/compression-of-knowledge/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%237c5cff'/%3E%3Ctext x='16' y='21' font-size='13' font-weight='700' text-anchor='middle' fill='white' font-family='sans-serif'%3E%26lt;%2F%26gt;%3C/text%3E%3C/svg%3E">
+<meta name="citation_title" content="Compression of Knowledge: Can a Trillion-Parameter Model Fit in a Gigabyte?">
+<meta name="citation_author" content="Omollo, Odiwuor Zacharia">
+<meta name="citation_publication_date" content="2026/11">
+<meta name="citation_doi" content="10.5281/zenodo.24492922">
+<meta name="citation_abstract_html_url" content="https://omollohzack.github.io/papers/compression-of-knowledge/">
+<meta name="citation_publisher" content="Zenodo">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Compression of Knowledge — Odiwuor Zacharia Omollo">
+<meta property="og:description" content="Could the knowledge of a trillion-parameter model fit in one gigabyte? A measured feasibility analysis — the answer is no, and here is the map of the gap. Zenodo preprint, DOI 10.5281/zenodo.24492922.">
+<meta property="og:url" content="https://omollohzack.github.io/papers/compression-of-knowledge/">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "ScholarlyArticle",
+  "headline": "Compression of Knowledge: Can a Trillion-Parameter Model Fit in a Gigabyte?",
+  "name": "Compression of Knowledge",
+  "author": {
+    "@type": "Person",
+    "name": "Odiwuor Zacharia Omollo",
+    "alternateName": ["Zacharia Omollo", "Omollo Zack", "Omolloh Zack", "Lordgrim"],
+    "url": "https://omollohzack.github.io/",
+    "identifier": "https://orcid.org/0009-0000-5988-0039",
+    "sameAs": [
+      "https://github.com/omollohzack",
+      "https://www.linkedin.com/in/odiwuor-zacharia",
+      "https://orcid.org/0009-0000-5988-0039",
+      "https://independent.academia.edu/OmollohZack"
+    ]
+  },
+  "datePublished": "2026-11",
+  "publisher": { "@type": "Organization", "name": "Zenodo" },
+  "identifier": "https://doi.org/10.5281/zenodo.24492922",
+  "url": "https://omollohzack.github.io/papers/compression-of-knowledge/",
+  "sameAs": "https://doi.org/10.5281/zenodo.24492922",
+  "keywords": "model compression, Kolmogorov complexity, knowledge distillation, lossless compression, mixture of experts, retrieval-augmented generation",
+  "license": "https://creativecommons.org/licenses/by/4.0/"
+}
+</script>
+<style>
+  :root{--bg:#050508;--line:rgba(255,255,255,.10);--text:#f5f5f7;--dim:#a1a1a6;--violet:#7c5cff;--violet2:#b18cff}
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  ::selection{background:var(--violet);color:#fff}
+  a{color:inherit}
+  .wrap{max-width:820px;margin:0 auto;padding:0 28px}
+  header{padding:34px 0 0}
+  .back{color:var(--dim);text-decoration:none;font-size:14px}
+  .back:hover{color:var(--text)}
+  main{padding:56px 0 30px}
+  .kicker{color:var(--violet2);font-size:13px;letter-spacing:.14em;text-transform:uppercase;margin-bottom:18px}
+  h1{font-size:clamp(30px,5vw,46px);line-height:1.12;font-weight:700;letter-spacing:-.01em}
+  .author{margin-top:22px;font-size:17px}
+  .author a{color:var(--violet2);text-decoration:none}
+  .meta{color:var(--dim);font-size:15px;margin-top:6px}
+  .links{display:flex;flex-wrap:wrap;gap:10px;margin:30px 0 8px}
+  .links a{border:1px solid var(--line);border-radius:999px;padding:9px 16px;font-size:14px;text-decoration:none}
+  .links a:hover{border-color:var(--violet)}
+  h2{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);margin:38px 0 14px}
+  p.abs{font-size:17px;line-height:1.65;color:#e8e8ec}
+  .kw{color:var(--dim);font-size:14px;margin-top:16px;line-height:1.6}
+  pre{background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:18px;overflow-x:auto;font-size:13px;line-height:1.55;color:#e8e8ec}
+  footer{border-top:1px solid var(--line);margin-top:56px;padding:22px 0 34px;color:var(--dim);font-size:14px}
+  footer a{color:var(--dim)}
+</style>
+</head>
+<body>
+<header><div class="wrap"><a class="back" href="https://omollohzack.github.io/">&larr; Odiwuor Zacharia Omollo</a></div></header>
+<main><div class="wrap">
+  <p class="kicker">Paper &middot; Zenodo Preprint &middot; November 2026</p>
+  <h1>Compression of Knowledge: Can a Trillion-Parameter Model Fit in a Gigabyte?</h1>
+  <p class="author"><a href="https://omollohzack.github.io/">Odiwuor Zacharia Omollo</a></p>
+  <p class="meta">Independent Researcher, Nairobi, Kenya &middot; ORCID <a href="https://orcid.org/0009-0000-5988-0039">0009-0000-5988-0039</a> &middot; DOI 10.5281/zenodo.24492922 &middot; CC BY 4.0</p>
+  <div class="links">
+    <a href="https://doi.org/10.5281/zenodo.24492922" target="_blank" rel="noopener">Read on Zenodo &rarr;</a>
+    <a href="https://omollohzack.substack.com/p/can-a-trillion-parameter-model-fit" target="_blank" rel="noopener">Write-up on Substack &rarr;</a>
+  </div>
+  <h2>Abstract</h2>
+  <p class="abs">Modern large language models are distributed as weight files measured in hundreds of gigabytes to terabytes. This paper examines a deliberately extreme question: could the knowledge of a trillion-parameter model be preserved in approximately one gigabyte &mdash; a reduction of about 1000&times; &mdash; <em>without</em> quantization, while maintaining full coherence? We conduct a prior-art and feasibility sweep across quantization, pruning, low-rank factorization, knowledge distillation, weight sharing, lossless weight coding, and mixture-of-experts accounting, and we check the motivating example against its primary source. The answer for weights-only methods is no: one gigabyte spread over 10<sup>12</sup> parameters allows 0.008 bits per parameter; the best published <em>exact</em> lossless weight coding achieves only &asymp;1.5&times; (1.472&times; in 2025; 1.522&times; in a 2026 archival result), and even a packed 1-bit representation requires 125 GB. The motivating example also misstates its subject: the official Kimi K3.1 Pro model card reports 2.8 trillion total parameters with downloadable weights of &asymp;1.56 TB, so the true reduction demanded is &asymp;1561&times;, not 1000&times;. We argue the productive direction is a reformulation &mdash; a compact student plus a bounded external knowledge store, or a compact procedural descriptor plus on-demand generation, under strict total-system byte accounting &mdash; while noting that the student-plus-store pattern itself is prior art (RetriKT, 2023); what is claimed here is the hard bound and its measurement. We specify three falsifiable experiments, sized for commodity hardware. The first has been run: a magnitude-pruning cost curve on Qwen2.5-1.5B-Instruct whose pre-registered test at 50% sparsity is rejected &mdash; the packed artifact reached 0.628&times; of baseline bytes, but perplexity rose by 1972% and verifiable probes fell to 0/24. A second has also been run: a 135M-parameter student with a small BM25 retrieval store &mdash; 272 MB total system &mdash; answered 20/30 questions about facts absent from its training data, against 0/30 closed-book, though it never abstained on unanswerable questions (0/10). Companion measurements complete the picture: lossless coding of the 3.09 GB weight file reaches 1.463&times; with a BF16 byte-split (mantissa entropy 7.971 of 8 bits explains the &asymp;1.5&times; ceiling); calibration-based (Wanda) pruning holds 18/24 probes at 30% sparsity with only +8.4% perplexity and 14/24 at 50% with +58.7%, moving the coherence cliff from 50% to 70% sparsity without passing the pre-registered +5% bar; low-rank factorisation of the tied embedding collapses the model at every rank; quantisation controls reach 1.73&times; (INT8, near-free) and 2.75&times; (INT4, doubled perplexity); and a reduced-scale distillation run failed its falsifier because the teacher scored 2/60 on the target task while its raw student scored 13/60 &mdash; the bottleneck was the teacher, not the student&rsquo;s size. No measured method comes within two orders of magnitude of the 1000&times; target.</p>
+  <p class="kw"><strong>Keywords:</strong> model compression; Kolmogorov complexity; knowledge distillation; lossless compression; mixture of experts; retrieval-augmented generation</p>
+  <h2>Cite this paper</h2>
+  <pre>@misc{omollo2026compression,
+  author    = {Omollo, Odiwuor Zacharia},
+  title     = {Compression of Knowledge: Can a Trillion-Parameter
+               Model Fit in a Gigabyte?},
+  year      = {2026},
+  month     = {November},
+  publisher = {Zenodo},
+  doi       = {10.5281/zenodo.24492922},
+  url       = {https://doi.org/10.5281/zenodo.24492922},
+  note      = {Licensed CC BY 4.0}
+}</pre>
+</div></main>
+<footer><div class="wrap">&copy; 2026 Odiwuor Zacharia Omollo &middot; <a href="https://omollohzack.github.io/">omollohzack.github.io</a></div></footer>
+</body>
+</html>

@@ -19,7 +19,8 @@
 
 ## Publications
 
-- [The Inhabitants Belong to the World, Not the Model](https://doi.org/10.5281/zenodo.24231543): design paper on provider-independent identity and social commitments in Project Genesis (Zenodo, CC BY 4.0).
+- [The Inhabitants Belong to the World, Not the Model](https://omollohzack.github.io/papers/project-genesis/): design paper on provider-independent identity and social commitments in Project Genesis (Zenodo, DOI 10.5281/zenodo.24231543, CC BY 4.0).
+- [Compression of Knowledge: Can a Trillion-Parameter Model Fit in a Gigabyte?](https://omollohzack.github.io/papers/compression-of-knowledge/): prior-art and feasibility analysis of extreme model compression, with experiments (Zenodo, DOI 10.5281/zenodo.24492922, CC BY 4.0).
 - [I built a flash-loan arbitrage bot on Arbitrum, then proved it loses money](https://dev.to/omollohzack/i-built-a-flash-loan-arbitrage-bot-on-arbitrum-then-proved-it-loses-money-1b66): the post-mortem behind the research repository.
 - [What ten failed AI interviews taught me: specificity](https://www.linkedin.com/pulse/what-ten-failed-ai-interviews-taught-me-specificity-omollo-uhdtf): lessons from AI-conducted technical interviews.
 
