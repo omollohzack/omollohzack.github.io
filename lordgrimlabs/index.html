@@ -1,0 +1,851 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lordgrim Labs — AI &amp; Software Engineering</title>
+  <style>
+    :root {
+      --navy-deep: #070d19;
+      --navy-surface: #0d1628;
+      --navy-elevated: #131f37;
+      --gold: #d4af37;
+      --gold-soft: rgba(212, 175, 55, 0.14);
+      --gold-border: rgba(212, 175, 55, 0.28);
+      --off-white: #f2f4f8;
+      --slate-muted: #9aa7bd;
+      --border-subtle: rgba(242, 244, 248, 0.08);
+      --max-width: 1040px;
+      --transition: 0.22s ease;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--navy-deep);
+      color: var(--off-white);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif;
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    body {
+      background-color: var(--navy-deep);
+      color: var(--off-white);
+      overflow-x: hidden;
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+
+    .container {
+      width: 100%;
+      max-width: var(--max-width);
+      margin: 0 auto;
+      padding: 0 1.5rem;
+    }
+
+    /* Navigation */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      background-color: rgba(7, 13, 25, 0.88);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .nav-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 72px;
+    }
+
+    .brand-link {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.04em;
+      font-size: 1.05rem;
+      color: var(--off-white);
+    }
+
+    .brand-link:hover .monogram-svg {
+      transform: scale(1.04);
+    }
+
+    .monogram-svg {
+      transition: transform var(--transition);
+      flex-shrink: 0;
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 2rem;
+      list-style: none;
+    }
+
+    .nav-links a {
+      font-size: 0.92rem;
+      color: var(--slate-muted);
+      transition: color var(--transition);
+      letter-spacing: 0.02em;
+    }
+
+    .nav-links a:hover,
+    .nav-links a.active {
+      color: var(--gold);
+    }
+
+    .menu-toggle {
+      display: none;
+      background: none;
+      border: 1px solid var(--border-subtle);
+      color: var(--off-white);
+      padding: 0.45rem 0.65rem;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    /* Hero Section */
+    .hero {
+      padding: 5.5rem 0 5rem;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .hero-grid {
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 3rem;
+      align-items: center;
+    }
+
+    .eyebrow {
+      display: inline-block;
+      font-size: 0.8rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--gold);
+      margin-bottom: 1rem;
+    }
+
+    .hero h1 {
+      font-size: clamp(2.4rem, 5vw, 3.6rem);
+      font-weight: 700;
+      letter-spacing: -0.025em;
+      line-height: 1.12;
+      color: var(--off-white);
+      margin-bottom: 1.25rem;
+    }
+
+    .hero-statement {
+      font-size: clamp(1.1rem, 2.2vw, 1.3rem);
+      color: var(--slate-muted);
+      max-width: 540px;
+      margin-bottom: 2.25rem;
+      font-weight: 400;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.78rem 1.5rem;
+      background-color: var(--gold);
+      color: var(--navy-deep);
+      font-weight: 600;
+      font-size: 0.95rem;
+      border-radius: 6px;
+      transition: opacity var(--transition), transform var(--transition);
+    }
+
+    .btn-primary:hover {
+      opacity: 0.92;
+      transform: translateY(-1px);
+    }
+
+    .btn-secondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.78rem 1.5rem;
+      background-color: transparent;
+      color: var(--off-white);
+      border: 1px solid var(--gold-border);
+      font-weight: 500;
+      font-size: 0.95rem;
+      border-radius: 6px;
+      transition: border-color var(--transition), background-color var(--transition);
+    }
+
+    .btn-secondary:hover {
+      border-color: var(--gold);
+      background-color: var(--gold-soft);
+    }
+
+    .motif-frame {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      background: radial-gradient(circle at center, var(--navy-elevated) 0%, var(--navy-surface) 70%);
+      border: 1px solid var(--border-subtle);
+      border-radius: 14px;
+      padding: 2rem 1.5rem;
+      position: relative;
+    }
+
+    .motif-frame::after {
+      content: "";
+      position: absolute;
+      inset: 8px;
+      border: 1px solid rgba(212, 175, 55, 0.12);
+      border-radius: 9px;
+      pointer-events: none;
+    }
+
+    /* Sections General */
+    section {
+      padding: 5rem 0;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    section:last-of-type {
+      border-bottom: none;
+    }
+
+    .section-header {
+      margin-bottom: 2.75rem;
+    }
+
+    .section-title {
+      font-size: 1.75rem;
+      font-weight: 650;
+      letter-spacing: -0.015em;
+      color: var(--off-white);
+      margin-top: 0.35rem;
+    }
+
+    /* About */
+    .about-card {
+      background-color: var(--navy-surface);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--gold);
+      border-radius: 8px;
+      padding: 2rem 2.25rem;
+      max-width: 780px;
+    }
+
+    .about-card p {
+      font-size: 1.12rem;
+      color: var(--off-white);
+      line-height: 1.75;
+    }
+
+    .about-meta {
+      margin-top: 1.25rem;
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      font-size: 0.9rem;
+      color: var(--gold);
+      font-weight: 500;
+    }
+
+    /* Services Grid */
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1.5rem;
+    }
+
+    .card {
+      background-color: var(--navy-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 1.85rem;
+      transition: border-color var(--transition), transform var(--transition);
+    }
+
+    .card:hover {
+      border-color: var(--gold-border);
+      transform: translateY(-2px);
+    }
+
+    .card-index {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.82rem;
+      color: var(--gold);
+      margin-bottom: 0.75rem;
+      display: block;
+    }
+
+    .card h3 {
+      font-size: 1.18rem;
+      font-weight: 600;
+      color: var(--off-white);
+      margin-bottom: 0.6rem;
+    }
+
+    .card p {
+      font-size: 0.96rem;
+      color: var(--slate-muted);
+    }
+
+    .tech-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin-top: 1.1rem;
+    }
+
+    .tag {
+      font-size: 0.78rem;
+      padding: 0.24rem 0.65rem;
+      border-radius: 4px;
+      background-color: var(--navy-elevated);
+      color: var(--off-white);
+      border: 1px solid var(--border-subtle);
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    /* Work Grid */
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.5rem;
+    }
+
+    .work-card {
+      background-color: var(--navy-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 1.85rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      transition: border-color var(--transition), transform var(--transition);
+    }
+
+    .work-card:hover {
+      border-color: var(--gold-border);
+      transform: translateY(-2px);
+    }
+
+    .work-badge {
+      display: inline-block;
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--gold);
+      background-color: var(--gold-soft);
+      padding: 0.25rem 0.6rem;
+      border-radius: 4px;
+      margin-bottom: 1rem;
+      align-self: flex-start;
+      font-weight: 600;
+    }
+
+    .work-card h3 {
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: var(--off-white);
+      margin-bottom: 0.65rem;
+    }
+
+    .work-card p {
+      font-size: 0.95rem;
+      color: var(--slate-muted);
+    }
+
+    /* Founder */
+    .founder-box {
+      background-color: var(--navy-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 2.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 2rem;
+      flex-wrap: wrap;
+    }
+
+    .founder-info h3 {
+      font-size: 1.45rem;
+      font-weight: 650;
+      color: var(--off-white);
+      margin-bottom: 0.35rem;
+    }
+
+    .founder-role {
+      font-size: 1.02rem;
+      color: var(--gold);
+      font-weight: 500;
+    }
+
+    .founder-monogram {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background-color: var(--navy-elevated);
+      border: 1px solid var(--gold-border);
+      flex-shrink: 0;
+    }
+
+    /* Contact */
+    .contact-links {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 1.25rem;
+    }
+
+    .contact-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background-color: var(--navy-surface);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 1.35rem 1.5rem;
+      transition: border-color var(--transition), background-color var(--transition);
+    }
+
+    .contact-card:hover {
+      border-color: var(--gold);
+      background-color: var(--navy-elevated);
+    }
+
+    .contact-label {
+      display: block;
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--gold);
+      margin-bottom: 0.2rem;
+      font-weight: 600;
+    }
+
+    .contact-url {
+      font-size: 0.92rem;
+      color: var(--off-white);
+      word-break: break-all;
+    }
+
+    .arrow-icon {
+      color: var(--gold);
+      font-size: 1.15rem;
+      margin-left: 0.75rem;
+      flex-shrink: 0;
+      transition: transform var(--transition);
+    }
+
+    .contact-card:hover .arrow-icon {
+      transform: translate(3px, -3px);
+    }
+
+    /* Footer */
+    footer {
+      border-top: 1px solid var(--border-subtle);
+      padding: 2.25rem 0;
+      color: var(--slate-muted);
+      font-size: 0.88rem;
+    }
+
+    .footer-inner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 1rem;
+    }
+
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.6rem;
+      color: var(--off-white);
+      font-weight: 500;
+    }
+
+    /* Responsive */
+    @media (max-width: 860px) {
+      .hero-grid {
+        grid-template-columns: 1fr;
+        gap: 2.5rem;
+      }
+
+      .motif-frame {
+        max-width: 360px;
+        margin: 0 auto;
+        width: 100%;
+      }
+
+      .grid-3,
+      .contact-links {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 680px) {
+      .grid-2 {
+        grid-template-columns: 1fr;
+      }
+
+      .menu-toggle {
+        display: inline-block;
+      }
+
+      .nav-links {
+        display: none;
+        position: absolute;
+        top: 72px;
+        left: 0;
+        right: 0;
+        background-color: var(--navy-surface);
+        border-bottom: 1px solid var(--border-subtle);
+        flex-direction: column;
+        align-items: flex-start;
+        padding: 1.25rem 1.5rem;
+        gap: 1rem;
+      }
+
+      .nav-links.open {
+        display: flex;
+      }
+
+      .hero {
+        padding: 3.75rem 0 3.5rem;
+      }
+
+      section {
+        padding: 3.75rem 0;
+      }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- Header & Navigation -->
+  <header>
+    <div class="container nav-inner">
+      <a href="#top" class="brand-link" aria-label="Lordgrim Labs Home">
+        <!-- Interlocked LG Monogram SVG -->
+        <svg class="monogram-svg" width="38" height="38" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Lordgrim Labs LG Monogram">
+          <rect x="2" y="2" width="60" height="60" rx="12" fill="#0d1628" stroke="#d4af37" stroke-width="2.2"/>
+          <!-- L Stroke -->
+          <path d="M18 16V44H34" stroke="#f2f4f8" stroke-width="3.6" stroke-linecap="square" stroke-linejoin="miter"/>
+          <!-- Interlocked G Stroke -->
+          <path d="M46 25.5C44.2 22.2 40.7 20 36.6 20C30.5 20 26 24.8 26 32C26 39.2 30.5 44 36.8 44C42.5 44 46.5 40.3 46.5 34.5H37.5" stroke="#d4af37" stroke-width="3.6" stroke-linecap="square" stroke-linejoin="miter"/>
+        </svg>
+        <span>Lordgrim Labs</span>
+      </a>
+
+      <button class="menu-toggle" id="menuToggle" aria-expanded="false" aria-controls="navMenu">Menu</button>
+
+      <nav>
+        <ul class="nav-links" id="navMenu">
+          <li><a href="#about">About</a></li>
+          <li><a href="#services">Services</a></li>
+          <li><a href="#work">Work</a></li>
+          <li><a href="#founder">Founder</a></li>
+          <li><a href="#contact">Contact</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <span class="eyebrow">Nairobi, Kenya</span>
+          <h1>Lordgrim Labs</h1>
+          <p class="hero-statement">
+            An AI and software company building LLM applications, AI agents, full-stack web systems, and backend infrastructure.
+          </p>
+          <div class="hero-actions">
+            <a href="#work" class="btn-primary">Flagship Work</a>
+            <a href="#contact" class="btn-secondary">Connect</a>
+          </div>
+        </div>
+
+        <!-- Brand Motif: Black-and-white hooded figure at a laptop -->
+        <div class="motif-frame">
+          <svg width="240" height="220" viewBox="0 0 240 220" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Monochrome illustration of a hooded figure working at a laptop">
+            <!-- Subtle geometric backdrop grid -->
+            <line x1="20" y1="184" x2="220" y2="184" stroke="#f2f4f8" stroke-opacity="0.22" stroke-width="1.5"/>
+            <circle cx="120" cy="96" r="74" stroke="#f2f4f8" stroke-opacity="0.08" stroke-width="1" stroke-dasharray="4 4"/>
+
+            <!-- Hooded Silhouette -->
+            <!-- Outer Hood & Shoulders -->
+            <path d="M62 178C64 142 78 124 94 116C87 104 86 84 93 68C100 52 111 44 122 44C133 44 144 52 151 68C158 84 157 104 150 116C166 124 180 142 182 178H62Z" fill="#05080f" stroke="#f2f4f8" stroke-width="2.2" stroke-linejoin="round"/>
+
+            <!-- Inner Hood Shadow Recess -->
+            <path d="M103 68C108 58 115 53 122 53C129 53 136 58 141 68C146 79 145 96 138 107C133 113 127 116 122 116C117 116 111 113 106 107C99 96 98 79 103 68Z" fill="#000000" stroke="#f2f4f8" stroke-opacity="0.55" stroke-width="1.5"/>
+
+            <!-- Subtle Screen Glow Reflection inside Hood -->
+            <path d="M111 88C114 96 118 102 122 102C126 102 130 96 133 88" stroke="#f2f4f8" stroke-opacity="0.45" stroke-width="1.4" stroke-linecap="round"/>
+
+            <!-- Hood Drape Lines -->
+            <path d="M94 116C104 124 114 128 122 128C130 128 140 124 150 116" stroke="#f2f4f8" stroke-opacity="0.4" stroke-width="1.5" stroke-linecap="round"/>
+
+            <!-- Laptop Lid (Back facing viewer, monochrome white/black contrast) -->
+            <rect x="78" y="122" width="88" height="56" rx="5" fill="#f2f4f8" stroke="#05080f" stroke-width="2.5"/>
+            <rect x="83" y="127" width="78" height="46" rx="2.5" fill="#0b0f17"/>
+
+            <!-- Minimalist LG Emblem on Laptop Lid -->
+            <path d="M115 142V156H124" stroke="#f2f4f8" stroke-width="2" stroke-linecap="square"/>
+            <path d="M130 146.5C129 144.8 127.3 143.8 125.2 143.8C122.2 143.8 120 146.2 120 149.8C120 153.4 122.2 155.8 125.3 155.8C128.1 155.8 130 154 130 151.2H125.6" stroke="#f2f4f8" stroke-width="2" stroke-linecap="square"/>
+
+            <!-- Laptop Base -->
+            <path d="M68 178H176L171 184H73L68 178Z" fill="#f2f4f8"/>
+          </svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- About Section -->
+    <section id="about">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">About</span>
+          <h2 class="section-title">Company Overview</h2>
+        </div>
+        <div class="about-card">
+          <p>
+            Lordgrim Labs is an AI and software company based in Nairobi, Kenya, focused on engineering intelligent software systems, applied AI solutions, and reliable web infrastructure.
+          </p>
+          <div class="about-meta">
+            <span>Based in Nairobi, Kenya</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Services Section -->
+    <section id="services">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Capabilities</span>
+          <h2 class="section-title">Services</h2>
+        </div>
+        <div class="grid-2">
+          <article class="card">
+            <span class="card-index">01</span>
+            <h3>LLM Applications</h3>
+            <p>
+              Design and engineering of software powered by large language models, tailored for clarity, reliability, and practical integration.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-index">02</span>
+            <h3>AI Agents</h3>
+            <p>
+              Autonomous and tool-using AI agents built to execute multi-step workflows and interact cleanly with software systems.
+            </p>
+          </article>
+
+          <article class="card">
+            <span class="card-index">03</span>
+            <h3>Full-Stack Web Development</h3>
+            <p>
+              End-to-end web application architecture and development with modern frontend and server-side technologies.
+            </p>
+            <div class="tech-tags">
+              <span class="tag">Python</span>
+              <span class="tag">TypeScript</span>
+              <span class="tag">React</span>
+              <span class="tag">Node.js</span>
+            </div>
+          </article>
+
+          <article class="card">
+            <span class="card-index">04</span>
+            <h3>API &amp; Backend Systems</h3>
+            <p>
+              Structured backend services, data pipelines, and resilient APIs engineered for maintainability and performance.
+            </p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Work Section -->
+    <section id="work">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Selected Projects &amp; Research</span>
+          <h2 class="section-title">Flagship Work</h2>
+        </div>
+        <div class="grid-3">
+          <article class="work-card">
+            <div>
+              <span class="work-badge">AI Project</span>
+              <h3>Project Genesis</h3>
+              <p>
+                An AI project developed at Lordgrim Labs exploring applied artificial intelligence systems.
+              </p>
+            </div>
+          </article>
+
+          <article class="work-card">
+            <div>
+              <span class="work-badge">Systems Research</span>
+              <h3>Nexus OS</h3>
+              <p>
+                Research into a descriptor-driven device operating system architecture.
+              </p>
+            </div>
+          </article>
+
+          <article class="work-card">
+            <div>
+              <span class="work-badge">Open Source</span>
+              <h3>Kubernetes &amp; MDN</h3>
+              <p>
+                Open-source contributions to Kubernetes and MDN.
+              </p>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Founder Section -->
+    <section id="founder">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Leadership</span>
+          <h2 class="section-title">Founder</h2>
+        </div>
+        <div class="founder-box">
+          <div class="founder-info">
+            <h3>Odiwuor Zacharia Omollo</h3>
+            <p class="founder-role">AI engineer and full-stack developer</p>
+          </div>
+          <div class="founder-monogram" aria-hidden="true">
+            <svg width="36" height="36" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <path d="M18 16V44H34" stroke="#f2f4f8" stroke-width="4" stroke-linecap="square"/>
+              <path d="M46 25.5C44.2 22.2 40.7 20 36.6 20C30.5 20 26 24.8 26 32C26 39.2 30.5 44 36.8 44C42.5 44 46.5 40.3 46.5 34.5H37.5" stroke="#d4af37" stroke-width="4" stroke-linecap="square"/>
+            </svg>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact Section -->
+    <section id="contact">
+      <div class="container">
+        <div class="section-header">
+          <span class="eyebrow">Links</span>
+          <h2 class="section-title">Contact</h2>
+        </div>
+        <div class="contact-links">
+          <a href="https://github.com/omollohzack" target="_blank" rel="noopener noreferrer" class="contact-card">
+            <div>
+              <span class="contact-label">GitHub</span>
+              <span class="contact-url">github.com/omollohzack</span>
+            </div>
+            <span class="arrow-icon" aria-hidden="true">&#8599;</span>
+          </a>
+
+          <a href="https://www.linkedin.com/in/odiwuor-zacharia" target="_blank" rel="noopener noreferrer" class="contact-card">
+            <div>
+              <span class="contact-label">LinkedIn</span>
+              <span class="contact-url">linkedin.com/in/odiwuor-zacharia</span>
+            </div>
+            <span class="arrow-icon" aria-hidden="true">&#8599;</span>
+          </a>
+
+          <a href="https://omollohzack.github.io" target="_blank" rel="noopener noreferrer" class="contact-card">
+            <div>
+              <span class="contact-label">Personal Hub</span>
+              <span class="contact-url">omollohzack.github.io</span>
+            </div>
+            <span class="arrow-icon" aria-hidden="true">&#8599;</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer>
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <svg width="24" height="24" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="2" y="2" width="60" height="60" rx="12" fill="#0d1628" stroke="#d4af37" stroke-width="2.5"/>
+          <path d="M18 16V44H34" stroke="#f2f4f8" stroke-width="4" stroke-linecap="square"/>
+          <path d="M46 25.5C44.2 22.2 40.7 20 36.6 20C30.5 20 26 24.8 26 32C26 39.2 30.5 44 36.8 44C42.5 44 46.5 40.3 46.5 34.5H37.5" stroke="#d4af37" stroke-width="4" stroke-linecap="square"/>
+        </svg>
+        <span>Lordgrim Labs</span>
+      </div>
+      <span>Nairobi, Kenya</span>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const toggle = document.getElementById("menuToggle");
+      const menu = document.getElementById("navMenu");
+      const navLinks = menu.querySelectorAll("a");
+
+      toggle.addEventListener("click", function () {
+        const isOpen = menu.classList.toggle("open");
+        toggle.setAttribute("aria-expanded", String(isOpen));
+      });
+
+      navLinks.forEach(function (link) {
+        link.addEventListener("click", function () {
+          menu.classList.remove("open");
+          toggle.setAttribute("aria-expanded", "false");
+        });
+      });
+
+      // Active section highlight on scroll
+      const sections = document.querySelectorAll("main section[id]");
+      window.addEventListener("scroll", function () {
+        let current = "";
+        const scrollPos = window.scrollY + 120;
+
+        sections.forEach(function (section) {
+          if (scrollPos >= section.offsetTop) {
+            current = section.getAttribute("id");
+          }
+        });
+
+        navLinks.forEach(function (link) {
+          link.classList.remove("active");
+          if (link.getAttribute("href") === "#" + current) {
+            link.classList.add("active");
+          }
+        });
+      }, { passive: true });
+    })();
+  </script>
+</body>
+</html>
