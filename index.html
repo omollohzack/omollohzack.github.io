@@ -109,8 +109,9 @@
   .btn-o{display:inline-flex;align-items:center;gap:11px;text-decoration:none;font-weight:550;font-size:.96rem;color:var(--text);
        border:1px solid rgba(255,255,255,.28);padding:15px 28px;border-radius:999px;transition:transform .25s ease,border-color .25s ease,color .25s ease}
   .btn-o:hover{border-color:var(--violet2);color:var(--violet2);transform:translateY(-3px)}
-  .hero-visual{position:relative;display:flex;justify-content:center;align-items:flex-end}
+  .hero-visual{position:relative;display:flex;justify-content:center;align-items:flex-end;perspective:1100px;transition:transform .5s cubic-bezier(.2,.7,.2,1);will-change:transform}
   .hero-visual picture{display:contents}
+  .hero-visual.tilting{transition:transform .12s ease-out}
   .portrait{position:relative;z-index:1;width:min(108%,520px);height:auto;aspect-ratio:43/57;display:block;
       -webkit-mask-image:radial-gradient(ellipse 76% 72% at 50% 42%,#000 54%,transparent 78%);
               mask-image:radial-gradient(ellipse 76% 72% at 50% 42%,#000 54%,transparent 78%)}
@@ -121,7 +122,7 @@
 
   /* hero entrance + ambient motion */
   @media(prefers-reduced-motion:no-preference){
-    .hero-visual{animation:emerge 1.4s cubic-bezier(.2,.7,.2,1) both}
+    .hero-visual{animation:emerge 1.4s cubic-bezier(.2,.7,.2,1) backwards}
     @keyframes emerge{from{opacity:0;transform:translateY(34px) scale(1.03)}to{opacity:1;transform:translateY(0) scale(1)}}
     .avail{animation:rise .8s .05s cubic-bezier(.2,.7,.2,1) both}
     h1{animation:rise .9s .18s cubic-bezier(.2,.7,.2,1) both}
@@ -384,5 +385,24 @@
   </div>
 </footer>
 
+<script>
+  (function () {
+    var el = document.querySelector('.hero-visual');
+    if (!el) return;
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    el.addEventListener('pointermove', function (e) {
+      var r = el.getBoundingClientRect();
+      var x = (e.clientX - r.left) / r.width;
+      var y = (e.clientY - r.top) / r.height;
+      el.classList.add('tilting');
+      el.style.transform = 'rotateX(' + ((0.5 - y) * 10).toFixed(2) + 'deg) rotateY(' + ((x - 0.5) * 12).toFixed(2) + 'deg)';
+    });
+    el.addEventListener('pointerleave', function () {
+      el.classList.remove('tilting');
+      el.style.transform = '';
+    });
+  })();
+</script>
 </body>
 </html>
