@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://omollohzack.github.io/</loc>
-    <lastmod>2026-12-01</lastmod>
+    <lastmod>2026-12-14</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
-  </url>
+    <image:image><image:loc>https://omollohzack.github.io/odiwuor-zacharia-omollo.jpg</image:loc><image:title>Odiwuor Zacharia Omollo</image:title><image:caption>Odiwuor Zacharia Omollo (Omolloh Zack / Lordgrim), AI engineer in Nairobi, Kenya</image:caption></image:image>
+    <image:image><image:loc>https://omollohzack.github.io/odiwuor-zacharia-omollo-lordgrim.jpg</image:loc><image:title>Odiwuor Zacharia Omollo — Lordgrim</image:title><image:caption>Odiwuor Zacharia Omollo, known as Lordgrim, in Nairobi, Kenya</image:caption></image:image>
+  <image:image><image:loc>https://omollohzack.github.io/odiwuor-zacharia-omollo-camera.jpg</image:loc><image:title>Odiwuor Zacharia Omollo — Lordgrim</image:title><image:caption>Odiwuor Zacharia Omollo (Lordgrim) with a camera at an event in Kenya</image:caption></image:image></url>
   <url>
     <loc>https://omollohzack.github.io/papers/project-genesis/</loc>
     <lastmod>2026-12-01</lastmod>
