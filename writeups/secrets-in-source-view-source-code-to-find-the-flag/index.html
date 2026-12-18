@@ -1,0 +1,20 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Secrets in Source: View Source Code to Find the Flag — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Writeup of the HackerDNA lab Secrets in Source: View Source Code to Find the Flag: view-source, approach, lesson and defence.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
+.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
+a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+.card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+<p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
+<h1>Secrets in Source: View Source Code to Find the Flag</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: view-source</p>
+<h2>What this lab teaches</h2><p>Comments, hidden fields and dead code in HTML are delivered to every visitor. If a secret is in the source, it is published, not protected.</p>
+<h2>How I approached it</h2><p>Open page source and read comments the rendered page hides.</p>
+<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
+<p>Use view-source and search for keywords like flag, password, admin and TODO before trying anything clever.</p>
+<h2>The lesson</h2><p>Anything sent to the browser is public.</p>
+<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+</div></body></html>
