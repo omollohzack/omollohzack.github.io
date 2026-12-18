@@ -1,20 +1,96 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Host Hijack — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Host Hijack: host header poisoning, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Host Hijack (Host header injection and password-reset poisoning): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Host Hijack</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: host header poisoning</p>
-<h2>What this lab teaches</h2><p>Password-reset emails built from the Host header can be pointed at an attacker domain, so the victim&#x27;s reset link delivers the token to the attacker.</p>
-<h2>How I approached it</h2><p>Forge Host header so reset link points to attacker domain.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Request a reset with a forged Host, check where the link points, and fix by building links from a configured domain.</p>
-<h2>The lesson</h2><p>Build reset links from a fixed domain.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/host-hijack">hackerdna.com/labs/host-hijack</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Host header injection and password-reset poisoning · ~1509 words · Lab: <a href="https://hackerdna.com/labs/host-hijack">hackerdna.com/labs/host-hijack</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>This one is subtle. The app builds absolute links from the Host header. Password reset links, mostly. Browsers send the real hostname, so developers trust the value. But I can send my own request. I can set that header to a server I control.</p>
+<p>So I request a reset for a victim&#x27;s email, with a spoofed Host. The app puts my hostname into the email. The victim clicks a link that looks genuine. The token lands in my logs. Then I use that still-valid token on the real site, before it expires.</p>
+<p>In this lab I control the mailbox, the account and the capture endpoint. So I can watch the whole chain safely. I map which headers the framework trusts. Host, X-Forwarded-Host, the others. I check for a host allowlist. I check how the proxy rewrites things. And I check token lifetime and single use.</p>
+<p>The wider lesson is cache poisoning, open redirects, and every emailed link. Canonical URLs come from server config. Never from unvalidated request data.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Spoof the Host header</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Test forwarding-header var</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Try duplicate and absolute</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Click the poisoned link as</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Replay the token on the re</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Check adjacent poisoning s</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Find link-generating flows</h3>
+<p>I list every feature that emails or shows an absolute URL. Password reset. Verification. Invitations. Magic login links. Shared invoices. Reset is the valuable one, because the link carries a bearer token. I note the sender, the subject, the link format, the token length, and the expiry wording. I also check if the form reveals whether an account exists.</p>
+<pre class="term"><code># Request a reset for your own lab mailbox first
+curl -s -X POST http://TARGET/forgot -d &#x27;email=you@lab.example&#x27;
+# Inspect the received link structure, not just the visible text</code></pre>
+<h3>Baseline the Host behaviour</h3>
+<p>I send a reset with the correct Host first. I record the hostname in the email. That is my baseline. Some frameworks ignore Host and use a configured site URL. If so, the vulnerable route here may be another header. Or a duplicate header. Or an absolute URL in the request line. I need the baseline to tell.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/forgot \
+  -H &#x27;Host: TARGET&#x27; -d &#x27;email=you@lab.example&#x27;</code></pre>
+<h3>Prepare a capture endpoint</h3>
+<p>I set up a simple listener on a host I control, inside the lab rules. Or I use the lab capture mailbox or request bin. I only need the path and query string the browser would request. I confirm it logs full URLs and timestamps. And I decide in advance how I will tell my test clicks from background noise.</p>
+<pre class="term"><code>python3 -m http.server 8000 --bind 0.0.0.0
+# Or: nc -lvnp 8000  (inspect the request line when a link is clicked)</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Spoof the Host header</h3>
+<p>I request a reset for my own lab account. I set Host to my capture hostname. Email, path and body stay identical to the baseline. Only the header changes. If the emailed link carries my host, poisoning is proven. If unknown hosts are rejected, I record that control. Then I test the forwarding headers.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/forgot \
+  -H &#x27;Host: capture.lab.example&#x27; \
+  -d &#x27;email=you@lab.example&#x27;</code></pre>
+<h3>2. Test forwarding-header variants</h3>
+<p>Most apps sit behind a proxy. So the framework may trust X-Forwarded-Host, X-Host, X-Forwarded-Server, or Forwarded instead. I test each one separately, with the real Host left intact. A fix that validates Host but trusts a client forwarding header is still broken, if the proxy does not strip it. I write down exactly which header wins.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/forgot \
+  -H &#x27;Host: TARGET&#x27; \
+  -H &#x27;X-Forwarded-Host: capture.lab.example&#x27; \
+  -d &#x27;email=you@lab.example&#x27;</code></pre>
+<h3>3. Try duplicate and absolute-URL forms</h3>
+<p>Some servers take the first Host header. Others take the last. Some build URLs from an absolute request URI. So in the lab I try duplicate headers. I try the absolute-form request line too. This is differential testing. Two components read the same request differently. That gap is a classic source of header bugs.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/forgot \
+  -H &#x27;Host: TARGET&#x27; -H &#x27;Host: capture.lab.example&#x27; \
+  -d &#x27;email=you@lab.example&#x27;</code></pre>
+<h3>4. Click the poisoned link as the victim</h3>
+<p>I open the reset email in my controlled mailbox. I click the link like a normal user would. My listener should receive the token in the path or query. I note what page loads, if anything. Real attacks often proxy or copy the reset page. The victim notices nothing, while the token is already harvested.</p>
+<pre class="term"><code># In the mailbox, click the link, then check the listener log:
+# GET /reset?token=REDACTED_IN_REPORT HTTP/1.1</code></pre>
+<h3>5. Replay the token on the real site</h3>
+<p>I take the captured token to the real TARGET reset page. I set a new password on my lab account. If that works, the token is a bearer credential. It is not bound to the hostname, the browser, or the IP that asked for it. I also test reuse after use, after a second reset request, and after expiry. Those decide real impact.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/reset \
+  -d &#x27;token=CAPTURED_LAB_TOKEN&amp;password=NewLabPassword1!&#x27;</code></pre>
+<h3>6. Check adjacent poisoning surfaces</h3>
+<p>With the bad header identified, I check the neighbours. Cached pages. Verification emails. Invitation links. Do they use the same URL builder. A poisoned cached page can hit many users. A poisoned email hits one account. I stay inside lab accounts. And I record which flows share the helper, so the fix lands once, centrally.</p>
+<pre class="term"><code>curl -s -i http://TARGET/ -H &#x27;X-Forwarded-Host: capture.lab.example&#x27; | head -n 30</code></pre>
+<h3>7. Reset the account and report precisely</h3>
+<p>I restore my lab password. I invalidate outstanding tokens if the interface allows it. Then I write it up precisely. The exact header. The request. The domain in the email link. Token lifetime. Replay result. Tokens redacted. Defenders must reproduce this through their proxy stack. A vague Host header claim gets closed as unreproducible.</p>
+<pre class="term"><code># Confirm login with the restored password, then log out everywhere
+curl -s -i http://TARGET/login -d &#x27;email=you@lab.example&amp;password=RESTORED&#x27;</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Request metadata is client-controlled. That is the whole problem. Frameworks make it easy to build an absolute URL from the current request. That is only safe if a trusted proxy already validated the host and overwrote the forwarding headers.</p>
+<p>In a lot of stacks, none of that happens. The app accepts any Host. Routing falls back to a default site. The mailer formats my domain around a real token. The token itself is usually strong and random. Generation is not the failure. Delivery is.</p>
+<p>So the fix is architectural. One canonical base URL per environment, in config. Host validated against an allowlist at the edge. Inbound forwarding headers stripped, unless they come from my proxy. Tokens single-use, short-lived, and dead after a password change.</p>
+<p>Email adds its own traps. Security gateways rewrite links. Mailbox scanners prefetch them. That can burn a single-use token before the person clicks. So the landing page should ask for an explicit confirmation POST before changing a password. Support also needs a playbook. Invalidate outstanding links. Check where resets came from. Tell travel apart from account-recovery abuse. And never log raw tokens while doing it.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Testing only Host. Many proxied frameworks actually trust X-Forwarded-Host for URL generation. That is the header I would miss.</li><li>Using an address I do not control. I always poison resets for my own lab mailbox. The token and the click stay in scope.</li><li>Stopping when the email shows my domain. I still replay the token. Some tokens are bound to host or session, or already used once.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Build links from configured canonical URLs</h3>
+<p>I store the public base URL in server config, per environment. Every emailed link, redirect and canonical tag uses it. Request headers may pick between a small allowlist of tenant domains, only after an exact match. That takes attacker input out of the trust decision. Staging and production also behave the same way, predictably.</p>
+<pre class="term"><code>BASE_URL = &#x27;https://TARGET&#x27;  # from server config, never from headers
+reset_link = f&quot;{BASE_URL}/reset?token={token}&quot;</code></pre>
+<h3>Validate Host and strip forwarding headers at the edge</h3>
+<p>The reverse proxy rejects unknown Host values. It overwrites X-Forwarded-Host with the validated host. It drops client-supplied Forwarded headers. And I tell the framework exactly which proxy hops to trust. I test through the real proxy, not just against the app directly. Header handling differs between those two paths.</p>
+<pre class="term"><code># Proxy sketch: only accept known hosts
+# server_name TARGET;  # default server returns 421/400
+# proxy_set_header X-Forwarded-Host $host;</code></pre>
+<h3>Harden reset tokens</h3>
+<p>I generate tokens with a cryptographic RNG. I store only a hash. Short expiry. Single use. A password change kills all outstanding tokens. The account holder gets notified. I rate-limit resets per account and per IP, and responses stay uniform, so the endpoint cannot enumerate users. If a link leaks, the window is small.</p>
+<pre class="term"><code>import secrets, hashlib
+token = secrets.token_urlsafe(32)
+stored = hashlib.sha256(token.encode()).hexdigest()  # store hash only</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I request resets with spoofed Host and X-Forwarded-Host. The emails should always carry the canonical TARGET domain. Unknown hosts should be rejected or ignored. Old captured tokens should fail after use or expiry. And a normal reset should still work end to end.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Any URL built from unvalidated headers can be poisoned. Email links most of all.</li><li>Forwarding headers are client input until a trusted proxy overwrites them.</li><li>A reset token is a bearer credential. Delivering it to the wrong domain is takeover.</li><li>Canonical URLs, host allowlists, and single-use expiring tokens close the chain.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

@@ -1,20 +1,84 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pwnify - Web Application Penetration Testing — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Pwnify - Web Application Penetration Testing: web pentest chain, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Pwnify: Web Application Penetration Testing — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Pwnify: Web Application Penetration Testing (Chaining web recon, hash cracking, credential reuse, and privilege escalation): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Pwnify - Web Application Penetration Testing</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: web pentest chain</p>
-<h2>What this lab teaches</h2><p>Real compromises chain small weaknesses: a web flaw leaks hashes, cracked passwords get reused, reused credentials escalate. Each step alone looks minor.</p>
-<h2>How I approached it</h2><p>Break in, crack hashes, reuse credentials, escalate to root.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Keep notes of every credential and hash; test reuse everywhere, because people and services repeat passwords.</p>
-<h2>The lesson</h2><p>Chained small weaknesses make full compromise.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/pwnify-web-app-penetration-testing">hackerdna.com/labs/pwnify-web-app-penetration-testing</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Pwnify: Web Application Penetration Testing</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Chaining web recon, hash cracking, credential reuse, and privilege escalation · ~1540 words · Lab: <a href="https://hackerdna.com/labs/pwnify-web-app-penetration-testing">hackerdna.com/labs/pwnify-web-app-penetration-testing</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>I do not treat Pwnify as a one-bug lab. It is a chain. I start outside the site with no account. I map what the server shows me. Then I look for a leak that gives me account material. If I get a password hash, I take it offline and crack it there. After that I test the same password on other services. People reuse passwords. That habit is part of this lab. One small foothold can open SSH or another door. Then I check my local rights. I look for a clean way up to admin. Every step needs the step before it. So I write things down. Hostnames. Usernames. Versions. File paths. If my notes are weak, I will stall later. This is how real break-ins often look. Not one big flaw. Small mistakes joined together. I only do this inside the authorised lab.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Probe inputs for an inform</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Extract the exposed passwo</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Identify the hash type the</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Test credential reuse acro</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Enumerate local privilege-</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Escalate then verify contr</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Map exposed services before touching the website</h3>
+<p>I scan the services first. I do not start and end with the homepage. I need to know if SSH is open. I need to know if a database port or another web service is there. That tells me where a recovered password might work later. I save the scan to a file. Later, when I am stuck, those versions and ports will matter. I will not trust my memory for that.</p>
+<pre class="term"><code>nmap -sV -sC -oN pwnify-scan.txt TARGET</code></pre>
+<h3>Crawl the application and note every input</h3>
+<p>I browse the site like a normal user first. Then I look closer. I check page source. I check forms, cookies and URL parameters. I list login fields and search boxes. I note upload features and password-reset flows. I also look for admin links hidden in comments or scripts. Then I run a simple directory scan. Backup files and forgotten pages are common. The menu may never show them. The server may still serve them.</p>
+<pre class="term"><code>curl -s http://TARGET/ | head -n 100
+gobuster dir -u http://TARGET/ -w /usr/share/wordlists/dirb/common.txt</code></pre>
+<h3>Identify the technology stack and likely weak points</h3>
+<p>I look at headers, error pages, file extensions and cookie names. They usually tell me the stack. PHP is not Node. An old CMS is not a custom app. Each one points me to different tests. I write the versions down exactly. A version number turns a vague feeling into a test I can run. Without it I am just guessing. And guessing wastes time.</p>
+<pre class="term"><code>curl -sI http://TARGET/
+whatweb http://TARGET/</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Probe inputs for an information leak</h3>
+<p>Now I test the inputs, but gently. I change one thing at a time. A single quote in search. A changed record number in the URL. A tampered cookie. I compare the normal response with the probe response. An error page can tell me a lot. So can another user&#x27;s record. Or downloadable account data. The difference is the clue. I do not rush past it.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/search?q=test&#x27; -o normal.html
+curl -s &quot;http://TARGET/search?q=test&#x27;&quot; -o probe.html
+diff normal.html probe.html</code></pre>
+<h3>2. Extract the exposed password hash</h3>
+<p>Once I confirm the leak, I pull the stored hash for the target account. I only take what the lab needs. A hash is not the password. It is a one-way fingerprint. The server compares it at login. Having it does not log me in. But it moves the fight offline. There I can guess fast. No lockouts. No rate limits. No alarms on the live site. I also note the username. A hash with no account attached is wasted work.</p>
+<pre class="term"><code># Save the leaked value exactly as shown, paired with its username:
+# username:&lt;hash-from-the-lab&gt;  -&gt;  hash.txt
+cat hash.txt</code></pre>
+<h3>3. Identify the hash type, then crack it offline</h3>
+<p>I identify the hash before I crack it. This matters. A bcrypt hash will never crack in an MD5 mode. I check length, prefix and character set. I use a tool to confirm. Then I run a dictionary attack with a good wordlist. If the plain list fails, I add simple mutation rules. Weak human passwords fall fast. That is the lesson here. Good hashing helps. A guessable password still loses offline.</p>
+<pre class="term"><code>hashid &#x27;&lt;hash-from-the-lab&gt;&#x27;
+hashcat -m &lt;mode&gt; -a 0 hash.txt /usr/share/wordlists/rockyou.txt</code></pre>
+<h3>4. Test credential reuse across services</h3>
+<p>A recovered password is rarely useful in one place only. People reuse the same secret. Website. Operating system account. File transfer. Admin panel. This lab is built on that habit. So I try the login form first. Then I try SSH or any remote service from my first scan. Each success gives me more ground. It also shows how one leaked hash can become a full machine compromise.</p>
+<pre class="term"><code>ssh &lt;username&gt;@TARGET
+# Enter the recovered password when prompted (lab account only).</code></pre>
+<h3>5. Enumerate local privilege-escalation paths</h3>
+<p>A low-privilege shell is not the end. It is the start of another recon. I check who I am. I check my groups. I check sudo rights. I look for writable files, scheduled tasks and setuid binaries. Sudo is a classic gift. One editor or pager run as root can become a root shell through a built-in escape. I list my options. I rank them by how clean they are.</p>
+<pre class="term"><code>id; whoami; groups
+sudo -l
+find / -perm -4000 -type f 2&gt;/dev/null</code></pre>
+<h3>6. Escalate, then verify control responsibly</h3>
+<p>I use the cleanest path I found. It may be a bad sudo rule. It may be a writable script run by a privileged cron job. It may be a setuid binary with a shell escape. Then I confirm who I am with a simple identity check. I do not go digging through the filesystem for fun. In real work, this is where I stop and report. In the lab, I collect the objective. Then I look back at the chain. Many small failures had to line up.</p>
+<pre class="term"><code>sudo -l   # re-check the exact permitted command before using it
+id        # confirm the elevated identity after escalation</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>The chain works because each layer trusted the one before it. The web app leaked credential material. It should never have shown that. The password was weak enough to recover from the hash. The same password opened a stronger service. Local permissions were too generous. Remove one link and the attack breaks. Parameterised queries stop the leak. A strong unique password resists offline cracking. It also cannot be replayed elsewhere. Key-based SSH makes a stolen password useless there. Least-privilege sudo blocks the final climb. Attackers think in chains. So I audit in chains too. I do not only ask if a control exists. I ask what I gain when it fails. And what that gain unlocks next. That is the real skill in this lab. Not one payload. The chain.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I have seen this mistake. Wrong hashcat mode. If I do not identify the hash first, I can burn hours and get nothing.</li><li>I must keep the hash tied to its username. If I try the recovered password on the wrong account, I waste time. I may also trigger lockouts.</li><li>The first shell feels good. But it is not the objective. If I skip local enumeration, I may miss the sudo rule or scheduled task that matters.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Stop the leak and hash passwords properly</h3>
+<p>I fix the leak first. If it is injection, I use parameterised queries. If it is access control, I check authorisation on the server for every record. I store passwords with Argon2id or bcrypt. Slow and salted. That way a leaked database still resists guessing for longer. And I never return credential material in an API response. Not ever.</p>
+<pre class="term"><code># PHP/PDO example: bound parameters instead of string-built SQL
+$stmt = $pdo-&gt;prepare(&#x27;SELECT id FROM users WHERE name = ?&#x27;);
+$stmt-&gt;execute([$name]);</code></pre>
+<h3>Break reuse with unique secrets and key-based access</h3>
+<p>I break the reuse. Each service gets a unique password. A password manager makes that realistic. For SSH, I turn off password login and use key pairs. I also put multi-factor authentication on admin panels. Then one recovered secret does not cascade across the whole estate. That cascade is exactly what this lab shows.</p>
+<pre class="term"><code># /etc/ssh/sshd_config
+PasswordAuthentication no
+PubkeyAuthentication yes</code></pre>
+<h3>Apply least privilege locally</h3>
+<p>I audit sudo rules. Ordinary users should not run editors, pagers, interpreters or package tools as root. Scheduled-task scripts stay owned by root. Service accounts must not write to them. I review setuid binaries often. I log privilege use too. Escalation should be a visible event. Not a silent success.</p>
+<pre class="term"><code>sudo -l -U &lt;username&gt;
+find / -perm -4000 -type f 2&gt;/dev/null</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I replay the original leak probe. No hash should come back. I test the old password everywhere it worked before. It should fail. Then I check sudo rights for the lab user. The abusable command should be gone.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Real compromise is often a chain. Leak, crack, reuse, escalate. Break one link and the attack fails.</li><li>Offline cracking punishes weak passwords. Hashing alone is not enough. The password must also be hard to guess.</li><li>Reuse turns a website bug into an operating-system foothold. I keep separate secrets for separate services.</li><li>Every new access level needs fresh enumeration. That is how a foothold becomes full control.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

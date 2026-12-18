@@ -1,20 +1,94 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Traversed — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Traversed: git history, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Traversed (Git history secret recovery and exposed repository metadata): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Traversed</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: git history</p>
-<h2>What this lab teaches</h2><p>Deleting a secret in a later commit does not remove it from history. Anyone with the repo can check out the commit where it was added.</p>
-<h2>How I approached it</h2><p>Dig repo history to recover deleted file/secret.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Run git log, search history for the file or keyword, and rotate any secret that was ever committed.</p>
-<h2>The lesson</h2><p>Deleting does not erase git history; rotate secrets.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/traversed">hackerdna.com/labs/traversed</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Git history secret recovery and exposed repository metadata · ~1623 words · Lab: <a href="https://hackerdna.com/labs/traversed">hackerdna.com/labs/traversed</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>This lab teaches one hard lesson. Deleting a secret from the current file does not delete it from history.</p>
+<p>A developer commits an API key. Or a password, a private key, a config file. They notice. They remove it in a later commit. They believe it is solved. But every clone still carries the earlier object. It is still there.</p>
+<p>If the repository, or its .git directory, is exposed by a web server, a backup, or a public remote, anyone can walk that history and recover the credential.</p>
+<p>So I locate exposed version-control metadata first. I reconstruct the repository safely. Then I search commits, branches, tags, stashes and dangling objects. I use a recovered lab credential only against the intended TARGET service.</p>
+<p>I also keep the pieces straight. Working tree, index, packed objects, reflogs. They are not the same thing. And history rewriting needs coordination, plus credential rotation.</p>
+<p>The defensive rule is uncompromising. A committed secret is compromised forever. Revoke it. Rotate it. Purge history with dedicated tools. Scan in pre-commit and CI. And never publish .git directories or source backups to a web root.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Reconstruct the exposed re</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Search history for secret </text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Inspect the introducing an</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Check branches tags stash </text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Validate the recovered lab</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Assess blast radius and re</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Check for exposed version control</h3>
+<p>I request the well-known metadata paths on TARGET. /.git/HEAD and /.git/config, mainly. I watch status and content type. A directory listing is not required. A readable HEAD reference is enough to reconstruct history with dedicated tools. I also note backup archives, .svn or .hg directories, and editor swap files. They leak source through the same deployment mistake.</p>
+<pre class="term"><code>curl -s -i http://TARGET/.git/HEAD
+curl -s http://TARGET/.git/config</code></pre>
+<h3>Inventory branches and references</h3>
+<p>If the lab gives me a clone or an archive, I list branches, tags, remotes and recent commits before searching. I want the shape of the history first. A secret may live only on an old feature branch or a release tag. I record commit hashes and dates. Then recovered material ties back to the exact change that introduced it, and the one that removed it.</p>
+<pre class="term"><code>git -C lab-repo branch -a; git -C lab-repo tag
+git -C lab-repo log --oneline --all --decorate | head -n 50</code></pre>
+<h3>Plan a safe local workspace</h3>
+<p>I work on a copy, in a dedicated directory. Never inside a production checkout. I treat every recovered credential as sensitive, even in a lab. I decide in advance how I will redact secrets in notes and screenshots. This hygiene matters. A writeup that republishes a real key repeats the original mistake. Lab habits transfer straight into client work.</p>
+<pre class="term"><code>mkdir -p ~/lab-traversed &amp;&amp; cd ~/lab-traversed
+# Keep recovered material here; redact in all reports</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Reconstruct the exposed repository</h3>
+<p>I rebuild the repository from the exposed .git directory on TARGET, with a git-dumper style tool or manual object fetching. Then git status and git log confirm integrity. If only a clone is provided, I verify its remote and fetch all branches and tags. Reconstruction proves the exposure is exploitable. Not just a stray file. And it gives me full history to search offline.</p>
+<pre class="term"><code># With an authorised dumper tool pointed at the lab:
+# git-dumper http://TARGET/.git/ ./recovered
+cd recovered &amp;&amp; git log --oneline --all | head</code></pre>
+<h3>2. Search history for secret patterns</h3>
+<p>I grep across all commits, not just the working tree. Password, api_key, token, secret, private key headers, connection strings. I use git log -p with pickaxe searches to find commits that added or removed matching strings. Pattern search finds candidates fast. Then I read the context. Real credentials look different from placeholders, tests and documentation examples.</p>
+<pre class="term"><code>git log --all -p -S &#x27;password&#x27; --oneline | head -n 100
+git grep -n -i &#x27;api_key&#x27; $(git rev-list --all) | head -n 50</code></pre>
+<h3>3. Inspect the introducing and removing commits</h3>
+<p>For each candidate, I show the commit that introduced it. Then the later commit that removed it. Author, date, and whether the file was renamed or moved. That timeline is the core lesson. Removal created a new version. The old object stayed. It also tells defenders how long the secret was exposed, and which systems may have logged its use.</p>
+<pre class="term"><code>git show COMMIT_HASH --stat
+git log --all --diff-filter=D --summary | head -n 50</code></pre>
+<h3>4. Check branches, tags, stash, and dangling objects</h3>
+<p>Secrets hide in unmerged branches. Annotated tags. Stash entries. Unreachable objects left by rebases or amended commits. So I list reflogs. I run fsck to find dangling blobs. Then I inspect the promising objects. A thorough search mirrors what an attacker with a full clone can do. It also stops a false all-clear after scanning only the main branch.</p>
+<pre class="term"><code>git stash list; git reflog | head -n 20
+git fsck --lost-found 2&gt;/dev/null | head -n 20</code></pre>
+<h3>5. Validate the recovered lab credential</h3>
+<p>I use the recovered credential only against the lab service it belongs to. An SSH login, an admin panel, or an API on TARGET. I confirm the access level with a harmless identity check. Validation separates live secrets from revoked or decoy values. It establishes impact. I never test recovered material against third-party services. And I stop at proof, not exploration of unrelated data.</p>
+<pre class="term"><code>ssh -i recovered_lab_key labuser@TARGET &#x27;id; hostname&#x27;
+# Or present the lab API token to TARGET&#x27;s own API only</code></pre>
+<h3>6. Assess blast radius and reuse</h3>
+<p>I work out what the credential unlocks. Is it reused across lab services. Does history hold related material. Database dumps, cloud keys, signing keys. I check commit metadata for personal emails and infrastructure names too. They help further attacks. Blast radius drives rotation priority. One leaked deploy key can outweigh a dozen low-value passwords.</p>
+<pre class="term"><code>git log --all --format=&#x27;%H %an %ae %ad&#x27; --date=short | head
+git grep -n -i &#x27;BEGIN.*PRIVATE KEY&#x27; $(git rev-list --all) | head</code></pre>
+<h3>7. Report with redaction and rotation plan</h3>
+<p>I document the exposure path, commit hashes, file paths, secret type, validation result and affected service. The secret itself is redacted, to a prefix or fingerprint. I recommend revocation before history rewriting. Rewriting does not un-leak clones. I include scanner findings and a timeline, so the team can hunt for misuse in auth logs during the exposure window.</p>
+<pre class="term"><code># Report fields: URL, commit, file, secret type, validated service,
+# exposure window, rotation owner, history-purge plan</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Git preserves history on purpose. Every commit references trees and blobs. Those stay reachable as long as any branch, tag, reflog or clone points to them.</p>
+<p>Deleting a line creates a new blob without the secret. The old blob persists in the object database. And in every existing clone, fork, mirror and CI cache. Exposing .git over HTTP makes it worse. Strangers fetch objects directly, even with directory listing off, because object paths are predictable from references.</p>
+<p>History-rewriting tools like git filter-repo can purge material. But they change every later commit hash. They need force-push coordination. And they cannot recall copies already taken. That is why rotation is the real fix. Rewriting is cleanup.</p>
+<p>Prevention is layered. Secret scanning before commit and in CI. Pre-receive hooks. Environment-based config with a secrets manager. Short-lived credentials. Deployment that publishes build artifacts, not source trees.</p>
+<p>Response is wider than engineering. I inventory where the credential was used, which environments shared it, and what data it could reach. I check logs for unfamiliar source addresses or API operations in the exposure window. Forks, mirrors, CI caches, container layers, notebook outputs and developer laptops may all keep copies. Cleaning the primary repository is not the end of it. And I keep the culture point in mind. Reporting a leaked secret fast should be rewarded. Speed of rotation matters more than embarrassment.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Searching only the current working tree, then calling the repository clean. The secret sits in an earlier commit, branch or stash.</li><li>Republishing the recovered secret in screenshots or reports. That repeats the leak. I redact to type, location and fingerprint.</li><li>Rewriting history before rotating. That spends effort on cosmetics, while the leaked value stays valid everywhere it was cloned.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Revoke and rotate first</h3>
+<p>I treat every committed secret as compromised. I revoke it at the provider. I issue a replacement through a secrets manager. I invalidate sessions. I review auth logs for misuse during exposure. Related credentials that shared the file or commit get rotated too. Only after rotation does history cleanup begin. Old values are never reused.</p>
+<pre class="term"><code># Checklist: revoke -&gt; reissue via secrets manager -&gt; invalidate sessions
+# -&gt; audit logs -&gt; then purge history</code></pre>
+<h3>Purge history and block web exposure</h3>
+<p>I use git filter-repo or BFG to remove secret files and strings from all refs. Force-push, with team coordination. Expire reflogs. Ask collaborators to re-clone. Separately, the web server denies dotfile and .git access. I deploy artifacts without source metadata. And I add a test that requests /.git/HEAD and expects 403 or 404.</p>
+<pre class="term"><code># Server sketch: deny access to dotfiles
+# location ~ /\. { deny all; }</code></pre>
+<h3>Prevent recurrence with scanning</h3>
+<p>I add secret scanning as a pre-commit hook, in CI, and as a server-side pre-receive check. Allowlists cover documented placeholders. Config lives in environment variables or a vault. .env.example files carry dummy values. And I train developers on the plain fact. Amend and delete do not erase history. I scan forks and mirrors too, not just the primary repository.</p>
+<pre class="term"><code># Example: run a scanner in CI and fail on findings
+# gitleaks detect --source . --redact</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>/.git/HEAD should return 403 or 404 on TARGET. The old credential should be rejected by its service. A full-history scan of the rewritten repository should find no secret patterns. Fresh clones should hold no dangling secret objects. The app should run correctly with rotated credentials from the secrets manager.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Deleting a secret in a new commit preserves it in history, clones and reflogs.</li><li>Exposed .git metadata is full source and history disclosure, even without directory listing.</li><li>I search branches, tags, stashes and dangling objects before calling a repo clean.</li><li>Rotate first, purge history second, and scan pre-commit and CI to stop recurrence.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

@@ -1,20 +1,90 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ClearDesk — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab ClearDesk: IDOR, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab ClearDesk (Insecure direct object reference (IDOR) and broken object-level authorization): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>ClearDesk</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: IDOR</p>
-<h2>What this lab teaches</h2><p>Changing an ID in a URL should never change whose data you see. Missing ownership checks turn every record into everyone&#x27;s record.</p>
-<h2>How I approached it</h2><p>Swap object ID to read other users&#x27; files, climb to admin.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Create two accounts or note your own IDs, then walk neighbouring IDs and compare what comes back.</p>
-<h2>The lesson</h2><p>Check ownership on every object access.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/cleardesk">hackerdna.com/labs/cleardesk</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Insecure direct object reference (IDOR) and broken object-level authorization · ~1440 words · Lab: <a href="https://hackerdna.com/labs/cleardesk">hackerdna.com/labs/cleardesk</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>This bug is common and people still underestimate it. The login works fine. The app knows who I am. Then it forgets to ask one question. Does this record actually belong to me.</p>
+<p>A ticket, an invoice, a document sits behind an ID in the URL. I change the number. I get someone else&#x27;s record. No password guessed. No crypto broken. The server just trusted the object I asked for.</p>
+<p>So in this lab I use two accounts that I control. I learn what each one should see. Then I swap IDs across view, edit, download and delete. That maps the full gap, not just one page.</p>
+<p>The lesson travels to every multi-tenant product. Check authorization per object, per action, on the server, every time. Hiding a link is not a check. A long ID is not a check. Requiring login is not a check. I also keep proof minimal. My own second account is enough. I do not need a stranger&#x27;s data.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Swap the identifier for a </text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Test neighbouring identifi</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Check write actions separa</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Probe related objects and </text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Test unauthenticated and r</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Restore records and docume</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Create a two-account baseline</h3>
+<p>I set up two lab accounts, A and B. Each one creates a record with a title I cannot mix up. Two accounts are not optional here. With one account I can only show IDs are predictable. I cannot show cross-user access. So I record each ID, its owner, the URL pattern, and the actions the owner is offered.</p>
+<pre class="term"><code># Account A creates: &#x27;A-owned lab ticket&#x27;
+# Account B creates: &#x27;B-owned lab ticket&#x27;
+# Note IDs from URLs, e.g. /tickets/101 and /tickets/102</code></pre>
+<h3>Inventory object references</h3>
+<p>Then I walk the app and list every place an object ID appears. Path. Query string. JSON body. Hidden form fields. Export links. API responses. I note if IDs are sequential, UUIDs, or slugs. I also check related objects. Attachments, comments and invoices often have their own IDs. And their own missing check.</p>
+<pre class="term"><code>curl -s http://TARGET/api/tickets -H &#x27;Authorization: Bearer TOKEN_A&#x27;
+# Compare IDs and fields with the same call using TOKEN_B</code></pre>
+<h3>Capture legitimate requests</h3>
+<p>I save one good request per action from account A. View. Edit. Download. Delete, if it exists. These are my baselines. Later I change exactly one thing, the object ID. Auth, headers and body stay the same. Without a baseline, a failure could just be my malformed request. And a success could be misread.</p>
+<pre class="term"><code>curl -s -i http://TARGET/tickets/101 -H &#x27;Cookie: session=SESSION_A&#x27;</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Swap the identifier for a read</h3>
+<p>Logged in as A, I ask for B&#x27;s record. I change only the ID. A correct server says 403 or 404 and shows nothing. A vulnerable one shows B&#x27;s title and body. I use my own B record as proof. I capture the status, the length, and that distinctive title. That is reproducible. It also exposes nothing I do not own.</p>
+<pre class="term"><code>curl -s -i http://TARGET/tickets/102 -H &#x27;Cookie: session=SESSION_A&#x27;
+# 102 belongs to account B; look for B&#x27;s distinctive title</code></pre>
+<h3>2. Test neighbouring identifiers carefully</h3>
+<p>Next I check if IDs are sequential. I try a small range around my own records, inside what the lab allows. That confirms predictability and helps size the impact. But I stay restrained. Minimal proof is the rule, in a lab and in real work. I also note rate limiting or lockouts. If there are none, severity goes up.</p>
+<pre class="term"><code>for id in 100 101 102 103; do
+  echo -n &quot;$id &quot;; curl -s -o /dev/null -w &#x27;%{http_code}\n&#x27; \
+    http://TARGET/tickets/$id -H &#x27;Cookie: session=SESSION_A&#x27;
+done</code></pre>
+<h3>3. Check write actions separately</h3>
+<p>Read access does not prove write access. A lot of apps fix the view page and leave the update endpoint open. So as A, I make a harmless edit to B&#x27;s record. A marker in a note field. Then I look at it as B to confirm. I also test assign, close, approve and delete on disposable records. Impact jumps when integrity is in play.</p>
+<pre class="term"><code>curl -s -i -X POST http://TARGET/tickets/102/update \
+  -H &#x27;Cookie: session=SESSION_A&#x27; \
+  -d &#x27;note=idor-proof-marker&#x27;</code></pre>
+<h3>4. Probe related objects and exports</h3>
+<p>Attachments, comments, PDFs and CSV exports often do their own lookup. That is where the parent check gets missed. So I ask for B&#x27;s attachment with A&#x27;s session. I try the export endpoint with B&#x27;s ID in the body. I try the API route too. A full map shows developers every query that needs scoping. One patched page is not enough.</p>
+<pre class="term"><code>curl -s -i http://TARGET/tickets/102/attachment \
+  -H &#x27;Cookie: session=SESSION_A&#x27;
+curl -s http://TARGET/api/tickets/102 -H &#x27;Authorization: Bearer TOKEN_A&#x27;</code></pre>
+<h3>5. Test unauthenticated and role boundaries</h3>
+<p>I repeat the same request with no session at all. And with a lower-privilege role, if the lab gives me one. That separates broken object authorization from a fully public endpoint. It also tells me where the fix belongs. Auth middleware, authorization policy, or both. I put the results in a small matrix. Actor, action, object, outcome.</p>
+<pre class="term"><code>curl -s -i http://TARGET/tickets/102
+curl -s -i http://TARGET/tickets/102 -H &#x27;Cookie: session=SESSION_LOWPRIV&#x27;</code></pre>
+<h3>6. Restore records and document impact</h3>
+<p>Then I undo the marker edits. I delete the disposable records I made. And I write the impact in concrete words. Which data was exposed. Which actions worked. How IDs could be found. Confidentiality, integrity, availability. I do not call a read-only IDOR account takeover. Unless I actually found a chain, like a reset token inside the record.</p>
+<pre class="term"><code># As B, remove the marker note and confirm the record is restored
+curl -s http://TARGET/tickets/102 -H &#x27;Cookie: session=SESSION_B&#x27;</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>This happens when code fetches by primary key alone. Knowing the ID is treated as permission. Developers test the happy path. The interface only links to your own records, so the missing check stays invisible. Until someone edits a request. Then it is just there.</p>
+<p>Sequential IDs make discovery trivial. But UUIDs are not the fix. They only make guessing harder. They leak in emails, logs, referrers and shared links. Once I hold one valid reference, the UUID does nothing.</p>
+<p>The pattern I trust makes the bad access hard to even express. Every query carries the owner or tenant. Policies live in one place. Tests run with two users, in CI, not once a year in a pentest. And the API returns a plain not-found, so it does not confirm the record exists.</p>
+<p>Ownership is also not always simple. Sharing, delegation, support access, archived records, admin override. I model those on purpose instead of pretending owner-versus-stranger covers everything. Caches need tenant-aware keys. Search indexes must respect the boundary. Background jobs must carry who started them, not run with ambient authority. GraphQL, websockets, mobile sync and webhooks get the same check as the main site. Attackers go to the forgotten surface. That is usually where the hole is.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>One account proves nothing. Sequential IDs alone show predictability. Without a second owner, I have not shown broken authorization.</li><li>Stopping at the read endpoint. Update, export, attachment and API routes often query separately. They stay open if I do not test them.</li><li>Collecting many real records as proof. Minimal, self-owned evidence shows the flaw. It does not create a privacy incident of my own.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Scope every query to the owner</h3>
+<p>I fetch through the current user or tenant. Then another tenant&#x27;s ID simply does not resolve. I apply that in controllers, API serializers, background jobs and export builders. Ideally the repository layer cannot be called without a tenant context at all. And I add a two-user regression test for every action.</p>
+<pre class="term"><code># Django-style example
+ticket = get_object_or_404(Ticket, pk=ticket_id, owner=request.user)</code></pre>
+<h3>Centralise authorization policy</h3>
+<p>I put the rule in one policy function per resource and action. I call it before reading or changing anything. New actions deny by default. This stops the classic drift. The web page checks ownership, the mobile API added later forgets. I also log denied cross-tenant attempts, with actor and object ID, so probing is visible.</p>
+<pre class="term"><code>def can_access(user, ticket, action):
+    return ticket.owner_id == user.id or user.is_admin</code></pre>
+<h3>Use unguessable IDs as defence in depth</h3>
+<p>Public IDs can be UUIDs or random tokens. That slows enumeration down. Internal sequential keys stay private. But this is a speed bump, never the fix. I still authorize every request. I add rate limits and alerts on sequential probing too, so scraping shows up before it succeeds.</p>
+<pre class="term"><code>import uuid
+public_id = uuid.uuid4()  # expose this, keep authorization checks</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>With fresh A and B accounts, A should get 403 or 404 for B&#x27;s record everywhere. View, update, attachment, export and API. A and B should still manage their own records fully. Admin access, if it is intended, should still work.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Login proves who I am. Object authorization proves the record is mine.</li><li>Two accounts I control turn a suspicion into clean, reproducible proof.</li><li>I test read, write, delete, export and sub-resources separately. Each may query differently.</li><li>Tenant-scoped queries make cross-user access fail by construction, not by vigilance.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

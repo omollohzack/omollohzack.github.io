@@ -1,20 +1,76 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Anonymous — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Anonymous: FTP anonymous, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Anonymous FTP Access — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Anonymous FTP Access (FTP misconfiguration and unauthenticated file access): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Anonymous</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: FTP anonymous</p>
-<h2>What this lab teaches</h2><p>Anonymous FTP was designed for public archives. Left enabled on a private server, it hands files to anyone who asks.</p>
-<h2>How I approached it</h2><p>Log into FTP as anonymous and download exposed files.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Always test anonymous login on FTP; list recursively, because the interesting file is rarely in the root.</p>
-<h2>The lesson</h2><p>Disable anonymous access unless files are public.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/anonymous">hackerdna.com/labs/anonymous</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Anonymous FTP Access</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: FTP misconfiguration and unauthenticated file access · ~1384 words · Lab: <a href="https://hackerdna.com/labs/anonymous">hackerdna.com/labs/anonymous</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>I found this one simple at first. Then I slowed down. Anonymous FTP lets a client log in with the username anonymous. The password can be almost anything. People often use an email-shaped placeholder. Long ago, that made sense. Public software archives used it. You did not need an account just to download a file. On a modern app server, it is usually a mistake. Maybe the installer left it on. Maybe someone copied an old config. Maybe a temporary transfer service was never switched off. So the login itself is not the full story. What matters is what that account can reach. A read-only public folder is small. A writable folder is different. A folder shared with the web root is worse. Backups and config files change everything. In this lab I confirmed the service first. Then I tried the login like a normal client. I listed what the server offered. I checked writing without harming anything. At the end, I checked the fix by trying the same login again. It had to fail. That scoping work is the real lesson here. Which files are exposed. Who owns them. Whether HTTP serves the same folder. Whether credentials or personal data are sitting there.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Log in as anonymous</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Inventory the exposed dire</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Test write access safely</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Check for a web-root overl</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Document and clean up</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Confirm the service and banner</h3>
+<p>First I checked that FTP was really listening on the lab target. I also noted the product and version banner, if the server gave one. That banner helps me pick a client. Later it helps the owner find the exact package or container image to update. But a banner is not proof of a bug. It only tells me what service I am about to test. I still need normal protocol commands to prove anything.</p>
+<pre class="term"><code>nmap -sV -p 21 TARGET</code></pre>
+<h3>Check whether anonymous login is advertised</h3>
+<p>Some servers say it plainly in the greeting. Anonymous access is allowed. A scripted check can record that in a clean way. Still, I treat scanner output as a lead. Not a conclusion. Banners and scripts can be wrong. A proxy or firewall might answer first. So the manual login in the next step is the evidence I trust. That is what goes in the report.</p>
+<pre class="term"><code>nmap --script ftp-anon -p 21 TARGET</code></pre>
+<h3>Map the surrounding exposure</h3>
+<p>Before logging in, I looked at what else the host exposed. HTTP mattered most. An FTP folder you can write to is one thing. The same folder as the web root is far more serious. I noted the open ports. I noted what the machine seemed to do. I also checked if the FTP folder names looked like app paths. That context sets the severity. It also stops me from overstating a harmless public archive.</p>
+<pre class="term"><code>nmap -sV --top-ports 100 TARGET</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Log in as anonymous</h3>
+<p>I connected with a normal FTP client. Username anonymous. Password a clearly fake placeholder. The login worked. A 230 response usually means success here. So the server accepts people with no real account. I recorded the exact greeting and the response code. That is clean evidence for the report. And one rule stayed in my head. If this is not the authorized lab system, stop at once.</p>
+<pre class="term"><code>ftp TARGET
+# Username: anonymous
+# Password: learner@example.invalid</code></pre>
+<h3>2. Inventory the exposed directory</h3>
+<p>Then I listed the starting folder. I checked the subfolders the server showed me too. I wrote down names, sizes and timestamps. I did not download everything. File names alone tell a lot. Backups say one thing. Database dumps say another. Config files, upload folders, source code. Each one changes the impact. In a lab, I only take the smallest file I need to prove exposure. If something looks like personal data, I handle it carefully. It is sensitive evidence, not a trophy.</p>
+<pre class="term"><code>pwd
+ls -la
+cd incoming
+ls -la</code></pre>
+<h3>3. Test write access safely</h3>
+<p>Next I checked writing. Only if the lab rules allow it. I uploaded a tiny text file with a clear name. No code inside it. Then I listed the folder again to confirm it landed. After that, I deleted my test file at once. I never overwrite an existing file for this. I never upload a script. The goal is to prove a permission. Not to execute anything. Not to disturb the service for other learners.</p>
+<pre class="term"><code>put proof-note.txt
+ls -la
+delete proof-note.txt</code></pre>
+<h3>4. Check for a web-root overlap</h3>
+<p>If the same host serves HTTP, I check for overlap. I request my harmless proof file name through the web path. Only in the lab. Only the file I created and removed. If the web server can reach it, that is serious. Anonymous write access could become web content. Severity goes up fast. If there is no overlap, I say so in the report. Honest scoping is worth as much as the finding itself.</p>
+<pre class="term"><code>curl -I http://TARGET/proof-note.txt</code></pre>
+<h3>5. Document and clean up</h3>
+<p>At the end I wrote everything down. The login result. The directory listing. The write test. The cleanup. Then I disconnected. Good evidence lets the owner repeat the issue in seconds. Host. Port. Username used. Response code. A short list of what was exposed. I also remove local copies of lab files I no longer need. The writeup is done. The files do not need to stay with me.</p>
+<pre class="term"><code>bye</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>The root cause is old trust. Anonymous FTP comes from an earlier internet. Networks were smaller. People were friendlier, or at least they assumed so. Modern servers still ship the feature. One config line can turn it on. Once it is on, the server cannot tell a stranger from an intended guest. So every permission given to anonymous is given to the whole network. That is why the impact varies so much. Read access leaks whatever sits in the folder. Write access lets strangers store or replace content. A shared web root can turn stored content into executed code. So a stronger anonymous password is not the fix. There is no such thing. You remove the anonymous account. Or you confine it to a public, read-only area. Nothing sensitive nearby. Nothing else reachable from there.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I do not treat a scanner result as proof. I still do the manual anonymous login myself.</li><li>I do not download every exposed file. I take the minimum I need to show impact.</li><li>I do not upload executable content to test writing. I also never overwrite files.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Disable anonymous access</h3>
+<p>Turn anonymous login off in the FTP server config. Then restart the service and confirm the change took effect. For vsftpd, the setting is anonymous_enable. Other servers have their own version of it. If people still need file transfer, replace FTP. Use SFTP or HTTPS uploads with named accounts. Then access can be audited. And you can revoke one person without breaking everyone else.</p>
+<pre class="term"><code># /etc/vsftpd.conf
+anonymous_enable=NO
+local_enable=YES
+write_enable=YES</code></pre>
+<h3>Isolate any truly public archive</h3>
+<p>Sometimes a public archive is really needed. Fine. Serve it from its own read-only folder, or its own host. No write permission. No app files. No path into the web root. Review the contents on a schedule too. Public folders collect stray backups over time. Rate limiting and logging help as well. They show abuse of the archive itself.</p>
+<pre class="term"><code>chown root:root /srv/public-archive
+chmod 555 /srv/public-archive</code></pre>
+<h3>Audit what was exposed</h3>
+<p>Then check what was already exposed. Read the server logs for past anonymous sessions. See if sensitive files were downloaded or replaced while the door was open. If credentials sat in exposed files, rotate them. Once a file was publicly reachable, assume disclosure. Write down what the audit found. Close the incident with evidence. Not with optimism.</p>
+<pre class="term"><code>grep -i anonymous /var/log/vsftpd.log | tail -n 50</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I reconnected to TARGET and tried the anonymous login again. This time the server should reject it. A login-failed response like 530 is what I want to see. If a named lab account exists, it should still work over the approved protocol. I also tried listing files again with no authentication. Nothing should be visible. That is the fix, proven the same way I proved the bug.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Anonymous FTP gives its permissions to everyone who can reach the port.</li><li>Impact depends on the folder contents, write access, and web-root overlap.</li><li>I prove exposure with a minimum download and a harmless test file I remove.</li><li>The real fix is simple. Disable anonymous access, or isolate a read-only archive.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

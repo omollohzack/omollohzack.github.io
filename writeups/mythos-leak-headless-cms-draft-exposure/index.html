@@ -1,20 +1,73 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Mythos Leak - Headless CMS Draft Exposure — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Mythos Leak - Headless CMS Draft Exposure: CMS draft leak, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Mythos Leak: Headless CMS Draft Exposure — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Mythos Leak: Headless CMS Draft Exposure (Headless CMS APIs, preview modes and unpublished content): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Mythos Leak - Headless CMS Draft Exposure</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: CMS draft leak</p>
-<h2>What this lab teaches</h2><p>Drafts are unpublished, not unprotected. Headless CMS APIs sometimes return draft content, and tokens, to anyone who asks with the right query.</p>
-<h2>How I approached it</h2><p>Recover unpublished draft via API, steal token, act as admin.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Query the API for drafts and preview endpoints; check whether responses include fields the public site never shows.</p>
-<h2>The lesson</h2><p>Drafts need the same auth as admin data.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/mythos-leak-headless-cms">hackerdna.com/labs/mythos-leak-headless-cms</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Mythos Leak: Headless CMS Draft Exposure</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Headless CMS APIs, preview modes and unpublished content · ~1237 words · Lab: <a href="https://hackerdna.com/labs/mythos-leak-headless-cms">hackerdna.com/labs/mythos-leak-headless-cms</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>A headless CMS stores articles, pages and media. It serves them through an API to separate front ends. A website. A mobile app. A kiosk. Editorial work depends on drafts. Unfinished content. Embargoed content. Legally sensitive content. None of it should be public until an editor presses publish. Exposure happens in a few known ways. The delivery API returns drafts beside published items. A preview token is leaked or guessable. The public API key holds management-level permissions. Or filter parameters meant to restrict results to published content can simply be removed or changed by the caller. The result, dramatised in this lab as the Mythos leak, is plain. Unpublished material becomes readable by anyone who knows how to ask the API. Internal notes. Embargoed announcements. In this writeup I mapped the content API. I compared published and draft responses. I tested preview and filter behaviour. Then I fixed the exposure. Proper token scoping. Server-side status enforcement. Cache discipline.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Remove or alter the status</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Fetch a draft directly by </text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Test preview parameters an</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Check the public keys perm</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Assess what the leak conta</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Map the content API</h3>
+<p>I browsed the lab site first. I inspected network requests and page source. I was after the CMS API base URL, the content types, and the API key or token the front end uses. Public delivery keys are meant to be visible. Their presence alone is not a flaw. What matters is what that key is allowed to read. I recorded the endpoints for listing entries and fetching single ones.</p>
+<pre class="term"><code>curl -s http://TARGET/ | grep -ioE &#x27;https?://[^&quot; ]+/api/[^&quot; ]+&#x27; | head</code></pre>
+<h3>Baseline published content</h3>
+<p>Then I requested the normal published listing. Exactly as the front end does. I noted the fields returned. Especially any status, draft or preview flags. This baseline shows the intended public view. It gives me a comparison point. If status fields appear in public responses, the API may already leak workflow metadata. That is worth reporting on its own.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/api/articles?status=published&#x27; | head -c 1000</code></pre>
+<h3>Look for preview mechanisms</h3>
+<p>Next I looked for preview mechanisms. Preview links. Draft-mode parameters. Preview tokens editors use to view unpublished work. Preview features are legitimate. They get dangerous when tokens are long-lived, shared in URLs, or accepted by the public delivery API. I noted parameter names like preview, draft or includeDrafts. Those are my targeted tests.</p>
+<pre class="term"><code>curl -s http://TARGET/robots.txt
+curl -s http://TARGET/sitemap.xml | head -n 20</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Remove or alter the status filter</h3>
+<p>I repeated the listing request without the published-status filter. Then with values like draft or all. I watched whether unpublished lab entries appeared. If the server relies on the client asking politely for published content only, any caller can stop asking. I compared entry counts and titles against my baseline. That proves the difference.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/api/articles&#x27; | head -c 1000
+curl -s &#x27;http://TARGET/api/articles?status=draft&#x27; | head -c 1000</code></pre>
+<h3>2. Fetch a draft directly by identifier</h3>
+<p>I took a draft entry identifier from the listing. Or, if lab entries are numbered, I tried sequential identifiers. Then I requested the draft directly. Direct access shows the flaw is bigger than listing filters. Per-entry authorisation is missing too. I recorded the title and status field as evidence. I did not republish sensitive lab content beyond what the writeup needs.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/api/articles/DRAFT_ID&#x27;</code></pre>
+<h3>3. Test preview parameters and tokens</h3>
+<p>Then I tested preview parameters and tokens. I added preview-style parameters to published endpoints. If the lab gave a sample preview token, I checked whether it unlocks drafts on the public API. And whether it expires. A preview token that works forever, for all content, from any network, is a master key. I also checked if preview responses are marked non-cacheable. Cached drafts can leak through CDNs.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/api/articles?preview=true&#x27; | head -c 1000
+curl -si &#x27;http://TARGET/api/articles?preview=true&#x27; | grep -i cache</code></pre>
+<h3>4. Check the public key&#x27;s permissions</h3>
+<p>I checked what the front-end API key can actually do. Other content types. Internal fields. Management endpoints it should never reach. Over-scoped delivery keys are a common root cause. One key created for convenience ends up reading drafts, users or configuration. I tested read-only listing endpoints for adjacent content types. I recorded the scope I found.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/api/internal-notes&#x27; | head -c 500</code></pre>
+<h3>5. Assess what the leak contains</h3>
+<p>Last, I assessed what the leak contains. Categories of exposed material. Embargoed announcements. Internal notes. Personal data in author fields. Unpublished pricing. How far back the draft archive reaches. Impact framing matters. One stale draft is not a complete pre-publication pipeline. I did not download the entire corpus. Representative evidence is sufficient.</p>
+<pre class="term"><code># Record: draft count, oldest/newest dates, sensitive field names observed</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Headless architecture splits the editorial system from the public front end. That split creates a new trust boundary at the API. The front end is assumed to ask only for published content. So developers sometimes implement the published-only rule in the client query. Not on the server, where it belongs. Any caller can change a client query. Preview features widen the hole. They exist to show drafts. If their tokens leak, never expire, or are accepted by the public endpoint, the draft archive opens to everyone. Over-privileged API keys complete the pattern. A key that must be public by design becomes a skeleton key. Caching adds a final twist. A draft response cached by a CDN can stay public after the API is fixed. The common thread is simple. Publication state is an authorisation decision. Authorisation must be enforced server-side, on every request.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I do not call a visible public delivery key a vulnerability before checking its scope.</li><li>I do not download the whole draft archive. Representative evidence is enough.</li><li>I do not fix only the listing filter. Direct draft access and cached copies matter too.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Enforce published-only on the server</h3>
+<p>Make the delivery API return published entries by default. Regardless of caller-supplied filters. Draft access belongs on a separate authenticated preview path. Apply the rule to listing and single-entry endpoints both. Strip internal workflow fields from public responses. Add tests that request drafts with the public key and expect refusal.</p>
+<pre class="term"><code># Server rule concept
+if not request.is_preview_authenticated:
+    queryset = queryset.filter(status=&#x27;published&#x27;)</code></pre>
+<h3>Scope and rotate API keys</h3>
+<p>Give the public front end a read-only key. Limited to published content of the types it needs. Keep management keys server-side only. Rotate any key that was over-scoped or shared. Preview tokens should be short-lived and single-purpose. Bound to an editor session. Not permanent URL parameters. Audit key usage logs for draft reads by public keys.</p>
+<pre class="term"><code># Key policy concept
+public_key: read published articles only
+preview_token: expires in 15 minutes, editor-bound</code></pre>
+<h3>Control caching of preview responses</h3>
+<p>Mark preview and draft responses private and non-store. CDNs and browsers must never retain them. Purge cached draft URLs after fixing the API. Separate preview hostnames or paths make cache rules easier to reason about. Verify with response headers. Public caching applies only to published content.</p>
+<pre class="term"><code># Response header for preview routes
+Cache-Control: private, no-store</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I repeated the requests with the public key. Unfiltered. Draft-status. Preview-parameter. Direct draft. All should return only published content, or an authorisation error. The normal site listing should still work. I also confirmed an authenticated editor preview still functions. And that its responses carry no-store cache headers.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Publication state is authorisation. It must be enforced server-side.</li><li>Client-side status filters and permanent preview tokens expose draft archives.</li><li>Public delivery keys must be read-only and scoped to published content.</li><li>I purge cached drafts, and prevent draft caching after fixing the API.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

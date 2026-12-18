@@ -1,20 +1,88 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Beyond Echo — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Beyond Echo: command injection (PHP), approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Beyond Echo (PHP command injection through unsanitised shell input): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Beyond Echo</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: command injection (PHP)</p>
-<h2>What this lab teaches</h2><p>Passing user input to a shell function means the input is a command. A separator like ; or | appends your command to theirs.</p>
-<h2>How I approached it</h2><p>Turn PHP page input into OS command execution.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Find where input reaches exec/system, inject a harmless command like id, then read files step by step.</p>
-<h2>The lesson</h2><p>Never pass user input to shell.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/beyond-echo">hackerdna.com/labs/beyond-echo</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: PHP command injection through unsanitised shell input · ~1451 words · Lab: <a href="https://hackerdna.com/labs/beyond-echo">hackerdna.com/labs/beyond-echo</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>This lab starts with a friendly utility. A ping tool. A DNS lookup. A file converter. A diagnostics page that echoes results back to me.</p>
+<p>Behind the form, PHP passes my input into a shell function. shell_exec, exec, system, passthru. Usually by string concatenation. The moment my input can carry shell metacharacters, I stop supplying an argument. I start supplying extra commands.</p>
+<p>So I learn to recognise the feature shape first. Then I test metacharacters one at a time. I see why naive blacklists fail. Then I move from one injected command to stable access and local enumeration.</p>
+<p>I also keep the categories straight. Command injection is not code injection. It is not SQL injection. It is not simple reflection. Each one has a different fix.</p>
+<p>The defensive core is to avoid the shell completely. Native PHP functions or library APIs. If an external program is unavoidable, an argument array, an allowlist, and a low-privilege account. escapeshellarg is a last resort, applied to every argument. It is never a substitute for validation. The name says it. Once output echoes back, I will go beyond the intended command.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Prove injection with a mar</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Handle blind injection if </text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Enumerate through the inje</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Bypass naive blacklists de</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Obtain a stable lab shell</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Enumerate and escalate loc</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Find utility-style features</h3>
+<p>I browse TARGET for tools that take a hostname, an IP, a filename, a URL or a search term. Then return system-flavoured output. Ping replies. DNS records. File metadata. Those features shell out often. I record the parameter name, the method, the expected format, and how errors look. Error text often reveals the command underneath, and the operating system.</p>
+<pre class="term"><code>curl -s http://TARGET/
+curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1&#x27;</code></pre>
+<h3>Baseline valid and invalid input</h3>
+<p>I submit a valid value, an empty value, and a clearly invalid one. I compare timing, output length and error wording. Pinging localhost should return fast, with lines I recognise. An invalid host should fail in a characteristic way. Baselines let me blame later differences on injection. Not on network variance or caching.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1&#x27; | head -n 20
+curl -s &#x27;http://TARGET/ping.php?host=invalid.lab&#x27; | head -n 20</code></pre>
+<h3>Note filtering behaviour</h3>
+<p>I probe which characters survive. Spaces, quotes, semicolons and pipes, inside harmless values. Are they stripped, encoded, or reflected. I do not jump straight to a shell. The filter tells me what I am dealing with. A word blacklist, escaped arguments, or raw input. Each case needs a different, minimal proof.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1%3Becho%20marker&#x27;</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Prove injection with a marker command</h3>
+<p>I append a separator and a harmless echo marker to a valid value. A semicolon, then echo, then a unique string. If my marker appears, the shell parsed the separator and ran a second command. I try &amp;&amp;, ||, pipe and command substitution only as needed. I record which forms the filter allows, for the report.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1;echo INJECTION-MARKER&#x27;
+curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1&amp;&amp;id&#x27;</code></pre>
+<h3>2. Handle blind injection if output is hidden</h3>
+<p>Some pages only show success or failure. Then I use timing, or a callback the lab approves. A sleep that delays the response by a measurable amount. Or a DNS or HTTP hit on my listener. I compare against baseline timings several times. Network jitter is real. But if the delay tracks my chosen sleep value, the proof is conclusive.</p>
+<pre class="term"><code>time curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1;sleep 3&#x27; &gt;/dev/null
+time curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1&#x27; &gt;/dev/null</code></pre>
+<h3>3. Enumerate through the injection point</h3>
+<p>I run small read-only commands through the injection. Identity, hostname, working directory, a directory listing. I URL-encode spaces and special characters where I must. I learn which user the web server runs as. Where the document root is. Whether config files are readable in lab scope. I map the environment before I decide a shell is even needed.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1;id;hostname;pwd&#x27;
+curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1;ls -la&#x27;</code></pre>
+<h3>4. Bypass naive blacklists deliberately</h3>
+<p>If cat, spaces or semicolons are blocked, I test equivalent shell syntax. Tabs or ${IFS} for spaces. Other separators. Wildcards. Quoting tricks that reassemble a blocked word. The point is to show why blacklists are fragile. Not to build an obfuscation library. I document each bypass, so developers replace filtering with allowlisting and argument arrays. Not with more banned words.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1${IFS}&amp;&amp;${IFS}id&#x27;</code></pre>
+<h3>5. Obtain a stable lab shell</h3>
+<p>Where it is authorised, I connect back to my listener. Then I stabilise the terminal with a pseudo-TTY. I confirm hostname and identity. I check if I landed as the web user or a dedicated service account. A stable shell makes enumeration reliable. It also ends the quoting pain of running everything through a URL parameter.</p>
+<pre class="term"><code>nc -lvnp 4444
+# Trigger the lab-approved callback via the injected parameter, then:
+python3 -c &#x27;import pty; pty.spawn(&quot;/bin/bash&quot;)&#x27;</code></pre>
+<h3>6. Enumerate and escalate locally</h3>
+<p>I collect sudo rights, SUID binaries, capabilities, cron jobs and writable root-owned scripts. Then I use the verified intended seam. I read app config only within scope, looking for reused credentials or privileged helper scripts. I prove the new identity with id. And I avoid kernel exploits when a configuration seam exists.</p>
+<pre class="term"><code>id; sudo -l 2&gt;/dev/null
+find / -perm -4000 -type f 2&gt;/dev/null; ls -la /etc/cron* 2&gt;/dev/null</code></pre>
+<h3>7. Clean up and describe the root cause</h3>
+<p>I remove test files and close the shell. Then I report the exact parameter, the separator, the executing user, and a minimal marker proof with its output. I name the PHP function if errors revealed it. I state whether output was reflected or blind. That precision helps developers find every call site of the same helper. This bug usually appears in several utility pages at once.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/ping.php?host=127.0.0.1;echo CLEANUP-CHECK&#x27;</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>A shell is a programming language. String concatenation lets data become syntax. Separators, pipes, redirection, substitution and globbing are features for operators. In visitor hands, they are vulnerabilities.</p>
+<p>PHP makes this easy to do by accident. shell_exec and friends take one string. Tutorials show ping examples built by concatenation. So people copy that shape into production.</p>
+<p>Blacklists fail because the shell has many spellings for the same action. Filters rarely expect every encoding, whitespace substitute or wildcard. I have seen that pattern repeat... block one word, and three equivalents walk past it.</p>
+<p>The reliable fix removes the shell. gethostbyname or dns_get_record for diagnostics. A networking library instead of a ping binary. Hostnames validated against a strict pattern, then resolved by my own code. If an external binary is truly required, I run it with an argument array, so no shell parses metacharacters.</p>
+<p>The account matters too. A low-privilege web user, no sudo, restricted egress. That contains mistakes. Logging utility input helps me see probing before it becomes a shell. And I ask a product question as well. Does an anonymous diagnostic tool belong on the public internet at all. It can be used for reconnaissance, amplification, or mapping my internal network. Sometimes the right fix is putting it behind auth, with rate limits.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Reflected output is not injection. I prove a second command ran, with a unique marker or identity output. Not just my input echoed back.</li><li>Fighting URL encoding blindly. I encode separators and spaces on purpose. One metacharacter at a time, so failures mean something.</li><li>Adding more banned words as the fix. Shell syntax has endless equivalents. Only allowlisting plus shell-free execution closes the class.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Avoid the shell entirely</h3>
+<p>I replace shell utilities with native functions or maintained libraries. DNS lookups through the library. Image conversion through an API. Removing the shell removes the metacharacter grammar I was abusing. Native APIs also return structured errors. They do not leak raw command output and system details to visitors.</p>
+<pre class="term"><code>$records = dns_get_record($host, DNS_A);
+$ip = gethostbyname($validatedHost);</code></pre>
+<h3>Allowlist and validate input</h3>
+<p>I accept only values matching a strict hostname or IP pattern. Everything else is rejected before any processing. I normalise case and trailing dots. Validation happens on the server, whatever the browser form says. And I keep the pattern narrow. A diagnostic tool rarely needs arbitrary strings, paths or flags from visitors.</p>
+<pre class="term"><code>if (!preg_match(&#x27;/^[a-z0-9.-]+$/i&#x27;, $host)) { http_response_code(400); exit; }</code></pre>
+<h3>Execute with argument arrays and least privilege</h3>
+<p>If an external program is unavoidable, I use proc_open with an array command. No shell interprets metacharacters then. I pass fixed flags myself. I set a timeout. It runs as a dedicated user, no sudo, limited filesystem access. escapeshellarg is only defence in depth, where a string command is temporarily unavoidable. And I audit every call site.</p>
+<pre class="term"><code>$proc = proc_open([&#x27;/usr/bin/ping&#x27;,&#x27;-c&#x27;,&#x27;1&#x27;,$host], $descriptors, $pipes);</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>Marker, separator, substitution and sleep payloads should no longer execute or delay anything. Valid lab hostnames should still return correct diagnostics. Invalid input should get a clean 400. Logs should show the rejected attempts, without shell errors leaking.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Utility features that shell out are prime command-injection candidates. I baseline them first.</li><li>A unique echo marker, or a timed sleep, proves injection cleanly. Reflected or blind.</li><li>Blacklists lose to shell syntax equivalents. Allowlists and shell-free APIs win.</li><li>Argument-array execution and least privilege contain what risk is left.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

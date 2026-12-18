@@ -1,20 +1,76 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Password Cracking - Custom Wordlist Attack — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Password Cracking - Custom Wordlist Attack: wordlist cracking, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Password Cracking with a Custom Wordlist — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Password Cracking with a Custom Wordlist (Targeted wordlists, hashcat and password strength): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Password Cracking - Custom Wordlist Attack</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: wordlist cracking</p>
-<h2>What this lab teaches</h2><p>People build passwords from their own world: names, teams, dates, places. A small wordlist scraped from the target beats a huge generic one.</p>
-<h2>How I approached it</h2><p>Build a wordlist from the target&#x27;s own pages, crack offline.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Crawl the target site, extract words, add mutations (years, capitals, symbols), then crack offline where there is no rate limit.</p>
-<h2>The lesson</h2><p>Personalised wordlists beat generic ones.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/password-cracking-custom-wordlist">hackerdna.com/labs/password-cracking-custom-wordlist</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Password Cracking with a Custom Wordlist</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Targeted wordlists, hashcat and password strength · ~1266 words · Lab: <a href="https://hackerdna.com/labs/password-cracking-custom-wordlist">hackerdna.com/labs/password-cracking-custom-wordlist</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>I think of password cracking in a lab as measurement. I have a hash I am authorized to test. How fast can guessing recover the password. And what does that say about how the password was chosen. Generic wordlists hold millions of common passwords. But a custom list often wins faster. Build it from context. The organisation name. Product names. Seasons. Years. Common patterns. People build passwords from memorable fragments. Then they decorate them in predictable ways. Capitalise the first letter. Append digits or a symbol. So a small targeted list plus mutation rules can beat a huge generic one. In this lab I built a list from lab-provided context. I identified the hash type. I ran an offline cracking tool against a lab hash. Then I read the result honestly. The defensive payoff is the point. Why length matters. Why uniqueness matters. Why slow salted hashing matters. And why screening new passwords against known and contextual guesses is now standard.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Build the base wordlist</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Expand with predictable mu</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Run the offline attack on </text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Interpret the result</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Compare with a strong pass</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Identify the hash type</h3>
+<p>Before cracking anything, I identified the hash. Algorithm and format. The tool needs the correct mode. And the algorithm itself is part of the finding. A fast unsalted hash like MD5 or SHA-1 falls far faster than bcrypt or Argon2. Those are slow and salted on purpose. I recorded the format I was given. And how I identified it.</p>
+<pre class="term"><code>hashid lab-hash.txt
+# or inspect the prefix, e.g. $2b$ for bcrypt, $argon2id$ for Argon2</code></pre>
+<h3>Gather authorised context words</h3>
+<p>Then I gathered context words. Only from material the lab provided. Or plainly public facts about the fictional organisation. Its name. Product. City. Mascot. Founding year. Slogans. This mirrors how real attackers build targeted lists from public information. That is why passwords based on employer or team names are weak. I never harvest a real person&#x27;s private details for a wordlist. That line does not move.</p>
+<pre class="term"><code>cat lab-context.txt</code></pre>
+<h3>Check the cracking tool and mode</h3>
+<p>I confirmed the cracking tool was installed. I looked up the mode number for the hash type. If a tiny self-test was available, I ran it. Knowing the mode and the expected speed helps me estimate. Should this hash fall in seconds. Or is it deliberately slow. I recorded the tool version too. Reproducibility matters in the writeup.</p>
+<pre class="term"><code>hashcat --version
+hashcat --help | grep -iE &#x27;md5|sha256|bcrypt&#x27; | head</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Build the base wordlist</h3>
+<p>I built the base list from the lab context words. One per line. Lowercase, capitalised and uppercase variants. Obvious fragments too. The organisation name joined to its product or city. I kept the list focused. A custom wordlist is about relevance, not size. Then I sorted and deduplicated it. No point wasting tool time on repeats.</p>
+<pre class="term"><code>printf &#x27;%s\n&#x27; acme Acme ACME acmecorp widget Widget spring summer &gt; base.txt
+sort -u base.txt -o base.txt
+wc -l base.txt</code></pre>
+<h3>2. Expand with predictable mutations</h3>
+<p>Next I applied mutation rules. The ones that mirror human habits. Append years. Small digit sequences. Symbols. Toggle capitalisation. Common letter-to-symbol swaps. Hashcat rules can do this systematically. A generator like crunch with a pattern can too. Each rule multiplies the candidate count. So I noted the final size. A few high-yield rules beat exhaustive noise.</p>
+<pre class="term"><code>hashcat --stdout base.txt -r /usr/share/hashcat/rules/best64.rule &gt; candidates.txt
+sort -u candidates.txt -o candidates.txt
+wc -l candidates.txt</code></pre>
+<h3>3. Run the offline attack on the lab hash</h3>
+<p>Then I ran the tool against the lab hash file. Correct mode. My candidate list. Offline cracking never touches a login service. So there is no lockout risk. But I only ever run it on hashes I am authorized to test. I watched the reported speed and progress. That is evidence. It shows how weak or strong the storage scheme is.</p>
+<pre class="term"><code>hashcat -m 0 -a 0 lab-hash.txt candidates.txt</code></pre>
+<h3>4. Interpret the result</h3>
+<p>If the password came back, I studied it. Which base word produced it. Which mutation. That pattern is the lesson. A context word plus a year and a symbol is exactly what screening should reject. If it did not come back, I reported honestly. Candidate count. Time spent. I did not claim the password is strong. I only showed it resisted this particular list. Either outcome is useful measurement.</p>
+<pre class="term"><code>hashcat -m 0 lab-hash.txt --show</code></pre>
+<h3>5. Compare with a strong passphrase</h3>
+<p>As a control, I hashed a long random passphrase with the same algorithm. In the lab. Then I ran the same candidate list against it. It should not be found. I also compared a fast hash and a slow salted hash of the same weak password. Feeling that speed difference teaches more than reading about it. These contrasts turn cracking into concrete guidance. Password choice on one side. Storage on the other.</p>
+<pre class="term"><code>printf &#x27;correct-horse-battery-staple-example&#x27; | md5sum</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Human passwords are not random strings. They are compressed stories. Names. Dates. Teams. Seasons. Keyboard patterns. Decorated in ways people think are clever. Attackers catalogued those decorations decades ago. A custom wordlist weaponises context. Everything public about an organisation hints at what its people might choose. Storage is the second half. Keep passwords as fast unsalted hashes, and a leaked database is a gift. An attacker tests billions of guesses per second on commodity hardware. Even moderately clever passwords fall. Slow, salted, memory-hard functions change that. Argon2. Bcrypt. Each guess costs real time. Each user is unique because of the salt. That buys time even after a leak. Cracking labs make both halves tangible. That is why they stay a staple of security training.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I only crack hashes I am authorised to test. I never reuse recovered passwords anywhere.</li><li>I build wordlists from lab context. Not from a real person&#x27;s private information.</li><li>I do not call a password strong just because one small list missed it.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Use slow salted password hashing</h3>
+<p>Store passwords with Argon2id or bcrypt. Unique salt per user. Parameters tuned to take a noticeable fraction of a second. This does not make weak passwords safe. But it changes offline cracking completely. Billions of guesses per second becomes a trickle. For legacy fast hashes, rehash on the next successful login.</p>
+<pre class="term"><code># Example parameters concept (use your framework&#x27;s defaults)
+# Argon2id: memory 64 MiB, iterations 3, parallelism 4, unique salt</code></pre>
+<h3>Screen passwords at creation</h3>
+<p>Reject new passwords found in known breach corpora. Reject ones containing the organisation, product or user name with simple decorations. Screening attacks the exact weakness a custom wordlist exploits. Pair it with a length-first policy. Allow paste. Allow password managers. Then users can actually choose long unique passphrases.</p>
+<pre class="term"><code># Policy sketch
+min_length = 14
+reject_if_contains = [org_name, product_name, username]
+check_breach_corpus = true</code></pre>
+<h3>Add MFA and rate limiting</h3>
+<p>Multi-factor authentication means a cracked password alone is not enough to sign in. Online rate limiting slows guessing against the live service. Lockout or delay, either works. These controls complement hashing and screening. They do not replace them. Monitor for credential-stuffing patterns across accounts too. Not only failures on one account.</p>
+<pre class="term"><code># Enforce MFA for administrators first, then all users
+# Rate-limit login attempts per account and per source</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I re-ran the same candidate list against a lab hash made with the fixed scheme and a screened passphrase. It should not be recovered. The tool should also report a far lower guessing speed for the slow hash. Then I confirmed a password containing the lab organisation name is rejected at creation. That closes the loop.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Context words plus predictable mutations crack human passwords efficiently.</li><li>Fast unsalted hashes make guessing cheap. Argon2 or bcrypt makes it expensive.</li><li>I screen new passwords against breach corpora and organisation terms.</li><li>I only crack lab hashes I am authorised to test. Results never get reused.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

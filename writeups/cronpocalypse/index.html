@@ -1,20 +1,79 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cronpocalypse — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Cronpocalypse: cron hijack, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Cron Job Hijacking — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Cron Job Hijacking (Linux privilege escalation through writable scheduled tasks): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Cronpocalypse</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: cron hijack</p>
-<h2>What this lab teaches</h2><p>Cron runs with the owner&#x27;s privileges. If a root cron job executes a script or binary that a normal user can modify, that user effectively has root on a timer.</p>
-<h2>How I approached it</h2><p>Make a privileged scheduled job execute attacker-controlled content.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>List cron jobs, check who can write every file they touch, including directories in their PATH.</p>
-<h2>The lesson</h2><p>Cron must only run files unprivileged users cannot modify.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/cronpocalypse">hackerdna.com/labs/cronpocalypse</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Cron Job Hijacking</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Linux privilege escalation through writable scheduled tasks · ~1204 words · Lab: <a href="https://hackerdna.com/labs/cronpocalypse">hackerdna.com/labs/cronpocalypse</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>Cron runs commands at set times. Often as root. Backups. Cleanup. Monitoring. Reports. That mix is the problem. Automatic execution plus high privilege. If a low-privileged user can modify a script a root cron job runs, the next scheduled run executes their commands. With root authority. There are variants. A world-writable script. A writable folder in the cron PATH. Wildcard tricks in backup commands. Config files in cron folders that lower users can edit. In this lab I took the defensive route. I listed the scheduled tasks and their permissions. I found which ones ran as a more privileged user. I proved the weakness with a harmless marker file. Not a shell. Then I fixed the permissions. The job still had to work. It just could not be influenced anymore. The wider lesson stayed with me. Scheduled automation is privileged code. It needs the same ownership and review discipline as any other root-owned program.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Identify the writable priv</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Back up the original scrip</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Add a harmless proof marke</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Wait for the schedule and </text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Restore the script and rem</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Enumerate scheduled tasks</h3>
+<p>I listed the system crontab first. Then the cron directories. Then my own user crontab. I wanted to see what runs, and how often. In system entries, I checked the user column carefully. A job running as my own account gives me no escalation. A root job running a writable file is the finding. Frequency matters too. A job that runs every minute gives quick feedback in a lab.</p>
+<pre class="term"><code>cat /etc/crontab
+ls -la /etc/cron.d/ /etc/cron.daily/
+crontab -l</code></pre>
+<h3>Check permissions on scripts and directories</h3>
+<p>For each privileged job, I checked the script it calls. I also checked every folder in the path to that script. A script can be root-owned and still replaceable. If its parent folder is writable by others, that is enough. A relative command name can also be hijacked. If a writable folder sits early in the cron PATH, it wins. I recorded owners and modes exactly. The report needs precision here.</p>
+<pre class="term"><code>ls -la /usr/local/bin/backup.sh
+namei -l /usr/local/bin/backup.sh
+grep -R . /etc/cron.d/ 2&gt;/dev/null</code></pre>
+<h3>Watch for jobs actually running</h3>
+<p>Then I watched the process list for a minute or two. I wanted to confirm which jobs really execute. And as whom. Stale crontab entries exist. They point at deleted scripts and run nothing. A snapshot showing the job running as root backs up the config reading. I kept the watch short and targeted. No noisy monitoring on a shared system.</p>
+<pre class="term"><code>ps aux | grep -E &#x27;cron|backup&#x27; | grep -v grep</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Identify the writable privileged target</h3>
+<p>From the list, I picked the root job my lab user could write to. Script or folder, either one counts. I confirmed the permission with a harmless check. The write bit. Nothing modified yet. Then I wrote the chain down clearly. This job. Running as this user. At this interval. Executes this file. Which this lower user can change. That chain is the vulnerability in one sentence.</p>
+<pre class="term"><code>id
+ls -l /usr/local/bin/backup.sh
+test -w /usr/local/bin/backup.sh &amp;&amp; echo writable</code></pre>
+<h3>2. Back up the original script</h3>
+<p>Before changing anything, I copied the original script to my home folder. I noted its checksum and permissions. That way I can restore the job exactly afterwards. It also proves I understood what the job was supposed to do. Skip the backup, and a learning exercise becomes a broken backup schedule. I have no interest in that.</p>
+<pre class="term"><code>cp /usr/local/bin/backup.sh ~/backup.sh.orig
+md5sum /usr/local/bin/backup.sh ~/backup.sh.orig</code></pre>
+<h3>3. Add a harmless proof marker</h3>
+<p>Then I added one benign line. It writes a marker file with the executing user&#x27;s identity. No shell. No system state changed. The marker holds the output of the id command. That shows the privilege level cleanly. A reviewer can verify it easily. I kept the job&#x27;s real work intact too. The schedule kept functioning during the test.</p>
+<pre class="term"><code>echo &#x27;id &gt; /tmp/cron-proof.txt&#x27; &gt;&gt; /usr/local/bin/backup.sh
+tail -n 3 /usr/local/bin/backup.sh</code></pre>
+<h3>4. Wait for the schedule and check the marker</h3>
+<p>I waited for the next scheduled run. Then I read the marker file. I noted its owner and its contents. If it shows root&#x27;s identity, the path is proven. Content controlled by a low-privileged user ran with root authority. I recorded the edit time and the execution time. That shows the causal link through the scheduler.</p>
+<pre class="term"><code>sleep 65
+ls -l /tmp/cron-proof.txt
+cat /tmp/cron-proof.txt</code></pre>
+<h3>5. Restore the script and remove the marker</h3>
+<p>After that, I restored the original script from my backup. I verified the checksum matched. I deleted the proof marker. Cleanup is part of the technique. A modified root script left behind looks like a real compromise. Because it is one, in effect. I also confirmed the next run did its normal work. And did not recreate the marker.</p>
+<pre class="term"><code>cp ~/backup.sh.orig /usr/local/bin/backup.sh
+md5sum /usr/local/bin/backup.sh
+rm /tmp/cron-proof.txt</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Cron jobs inherit the full authority of the account they run as. But the files they execute are often kept with ordinary-user habits. A script dropped in a shared folder. Permissions loosened during debugging, never tightened again. A folder made writable so a team could update reports. The scheduler does not check who last edited the script. It just runs whatever is there when the minute arrives. That gap is the whole bug. Execution privilege on one side. File ownership on the other. Variants use the same gap indirectly. PATH lookup. Wildcard expansion over filenames an attacker controls. Environment variables in a writable crontab. And the execution is automatic and recurring. The victim does not need to do anything. Because it is root, one writable file equals full system control.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I never modify a script before backing it up and recording its checksum.</li><li>I prove escalation with a harmless identity marker. Not a reverse shell.</li><li>I check the parent folders too. Not only the script&#x27;s own permissions.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Lock down ownership and permissions</h3>
+<p>Make privileged cron scripts owned by root. Writable only by root. Every parent folder protected the same way. Remove world-writable bits anywhere on the execution path. After changing permissions, run the job once by hand as the scheduled user. Confirm it still completes its legitimate work.</p>
+<pre class="term"><code>chown root:root /usr/local/bin/backup.sh
+chmod 750 /usr/local/bin/backup.sh</code></pre>
+<h3>Use absolute paths and a safe PATH</h3>
+<p>Use absolute paths for commands inside privileged scripts. Set a minimal PATH in the crontab. Only root-owned folders in it. That stops a writable folder from shadowing a system binary. Quote variables. Avoid unquoted wildcards over filenames an attacker can influence, especially in backup commands.</p>
+<pre class="term"><code># /etc/crontab
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin</code></pre>
+<h3>Audit scheduled tasks regularly</h3>
+<p>List all crontabs and cron folders on a schedule. Review them like privileged code. Owners. Permissions. Whether each job is still needed at all. Alert on changes to root cron files, so unexpected edits get investigated. Removing obsolete jobs shrinks the surface. That works better than hardening jobs nobody uses.</p>
+<pre class="term"><code>ls -la /etc/crontab /etc/cron.d/ /var/spool/cron/crontabs/</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>As the low-privileged lab user, I confirmed the script was no longer writable. An attempted append was denied. Then I waited for the next scheduled run. The job&#x27;s normal output appeared. No proof marker was created. Denied write plus a successful legitimate run. Together, that shows the fix is complete.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>A root cron job running a user-writable file is full privilege escalation.</li><li>I check parent folders and PATH, not only the script&#x27;s own permissions.</li><li>I prove it with a harmless identity marker, then I restore the original.</li><li>Scheduled tasks are privileged code. Root-owned, reviewed, audited.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

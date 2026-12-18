@@ -1,20 +1,78 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Ping Pwn — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Ping Pwn: command injection, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Ping Pwn: Command Injection Through a Ping Utility — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Ping Pwn: Command Injection Through a Ping Utility (Operating-system command injection via shell metacharacters in a network tool): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Ping Pwn</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: command injection</p>
-<h2>What this lab teaches</h2><p>A ping tool that shells out with your input lets you append commands after the hostname. The server runs both.</p>
-<h2>How I approached it</h2><p>Inject shell command through ping/host input.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Confirm with a separator and id, then read the flag file; validate hostnames strictly to fix it.</p>
-<h2>The lesson</h2><p>Validate hostnames; avoid shelling out.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/ping-pwn">hackerdna.com/labs/ping-pwn</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Ping Pwn: Command Injection Through a Ping Utility</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Operating-system command injection via shell metacharacters in a network tool · ~1459 words · Lab: <a href="https://hackerdna.com/labs/ping-pwn">hackerdna.com/labs/ping-pwn</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>A ping utility looks harmless. I enter a hostname. The server pings it and shows the result. Behind that form there is often a shell command. Built by string concatenation. Handed to the operating system. If my input is pasted in without sanitisation, metacharacters change everything. I can append my own commands. They run with the web server&#x27;s privileges. In this lab I learn the pattern. I confirm injection with harmless probes. I move from one extra command to reading files and understanding my foothold. The lab is small. The lesson is not. Image converters, PDF generators, backup scripts and diagnostic pages all shell out to tools. Careless input handling breaks them the same way.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Confirm injection with a h</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Learn the separator dialec</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Enumerate the foothold fro</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Read the files the lab int</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Handle blind output if res</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Assess privilege and persi</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Use the utility exactly as intended first</h3>
+<p>I use the utility as intended first. I submit a legitimate hostname or address. I study the output format. Does the page show raw ping output. Timing statistics and errors included. Or only a success summary. Raw output helps me. Injected command results will likely show too. That turns blind injection into something I can see. I also note response time. Ping counts affect timing detection later.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1&#x27;</code></pre>
+<h3>Guess the backend command shape</h3>
+<p>I guess the backend command shape. The server probably builds a ping call with my input as the target. Maybe with a fixed packet count. I picture that command line exactly. Once I see the string being assembled, I see the break-out point. A semicolon. A pipe. Command substitution. That is where my input stops being an argument. It becomes a new instruction for the shell.</p>
+<pre class="term"><code># Hypothesised backend:
+# ping -c 4 &lt;your-input&gt;   executed through a shell</code></pre>
+<h3>Check what input validation exists</h3>
+<p>I test what validation exists. Spaces. Slashes. Unusual characters. A form may reject spaces but allow semicolons. Or block one metacharacter and permit another. That tells me its blocklist. Blocklists are usually incomplete. I record which characters survive. That inventory decides which injection syntax I use next.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1 test&#x27;
+curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1;test&#x27;</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Confirm injection with a harmless identity command</h3>
+<p>I append a separator and a benign command. Something with unmistakable output. I ask who the web server runs as. If the response has ping statistics and a username, injection is proven. I choose probes that cannot damage anything. Identity and directory listing give a lot of information. Zero side effects. That is the professional standard. It is also right for this lab.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1; id&#x27;</code></pre>
+<h3>2. Learn the separator dialect that works</h3>
+<p>Shells chain commands in several ways. Semicolons run the next command anyway. Double ampersands need success first. Pipes feed output onward. Command substitution embeds execution inside another argument. If one separator is filtered, another often is not. I test variants one by one. I note which survive. That also tells me how thorough the filtering was.</p>
+<pre class="term"><code># Variants to test one at a time:
+# 127.0.0.1; id     127.0.0.1 &amp;&amp; id
+# 127.0.0.1 | id    $(id)    `id`</code></pre>
+<h3>3. Enumerate the foothold from inside</h3>
+<p>With reliable execution, I map my surroundings. Current directory. Readable files. Environment variables. Group memberships. It is normal shell enumeration. Just one injected command at a time. I keep commands small and focused. Each request is a fresh process. It has no memory of the last. Long output may also be truncated by the page.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1; pwd; ls -la&#x27;</code></pre>
+<h3>4. Read the files the lab intends you to reach</h3>
+<p>I read the objective file or config the lab puts within reach. I prefer targeted reads. Dumping whole directory trees is noisy. Knowing the exact file and reading only that shows control. Not brute force. If I do not know the path, I list directories step by step. From the web root outward. Each response guides the next request.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1; cat &lt;lab-file-path&gt;&#x27;</code></pre>
+<h3>5. Handle blind output if results stop echoing</h3>
+<p>Some variants return no output at all. Then I infer through timing or boolean responses. A sleep command proves execution through delay. Conditional sleeps can leak data one yes-or-no answer at a time. I practise the timing probe here even when output is visible. One day a real target will give execution with no display. I need that fallback ready.</p>
+<pre class="term"><code>time curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1; sleep 5&#x27;</code></pre>
+<h3>6. Assess privilege and persistence implications</h3>
+<p>Finally I assess what this account can reach. Writable web directories suggest uploading a script. Database credentials in config suggest deeper access. Sudo rules might offer escalation. I do not need to chase every avenue in the lab. But I name them in my notes. That turns one injected command into a credible impact statement. That is a professional finding.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/ping -d &#x27;host=127.0.0.1; id; sudo -l 2&gt;/dev/null&#x27;</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Command injection happens when input reaches a shell without separation. The intended command and the data blur together. The shell is a powerful interpreter. It has separators, pipes, substitutions and redirections. Any metacharacter that survives is parsed as grammar. Not as part of a hostname. Blocklisting characters fails. The grammar has many equivalent spellings. Developers forget one. The robust fix removes the shell. I call the program directly with an argument array. Input stays one argument. Or better, I use a native library instead of an external tool. If a hostname is truly needed, strict allowlist validation adds a second barrier. The principle mirrors SQL injection. Untrusted data must not be parsed as instructions. Not by a database. Not by a shell. Not by a template engine. Argument injection is a neighbour flaw. Even without a shell, a value starting with a hyphen may be read as an option flag. It can redirect output to a file. Load a config. Enable a dangerous mode. So I use an end-of-options marker where supported. I reject leading hyphens. I validate against the exact grammar of a hostname or address. Sandboxing helps too. Seccomp profiles. Dropped capabilities. Read-only mounts. Egress limits. Short timeouts. I log process execution centrally. I alert on unexpected child processes under the web service. I review every place the code calls external binaries. For detection, I baseline normal child processes. Shells, download tools, compilers or interpreters under the service should alert. I capture command-line telemetry. And I rehearse response. Isolate the host. Preserve volatile evidence. Rotate reachable secrets. Rebuild from a known-good image. I do not trust a machine where arbitrary execution already happened.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>A filtered semicolon does not mean safety. Pipes, substitutions and newlines chain commands too. I test them.</li><li>I watch URL encoding. If I forget it, the browser or curl may mangle metacharacters before they reach the server.</li><li>I do not use destructive or noisy probes. Identity and listing commands prove the flaw harmlessly.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Avoid the shell entirely</h3>
+<p>I avoid the shell entirely. I invoke programs with an argument array and no shell interpretation. My input stays one inert argument. Whatever characters it contains. In most languages that means shell mode off. Command and arguments go as separate list items.</p>
+<pre class="term"><code># Python example:
+import subprocess
+subprocess.run([&#x27;ping&#x27;, &#x27;-c&#x27;, &#x27;4&#x27;, host], shell=False, timeout=10)</code></pre>
+<h3>Validate against a strict allowlist</h3>
+<p>If the feature needs a hostname or address, I validate strictly. A tight pattern for exactly that format. I reject everything else. Allowlisting legitimate input beats blocklisting metacharacters. New bypass spellings cannot pass a pattern that only allows letters, digits, dots and hyphens in sane positions.</p>
+<pre class="term"><code>import re
+if not re.fullmatch(r&#x27;[A-Za-z0-9.-]{1,253}&#x27;, host):
+    raise ValueError(&#x27;invalid host&#x27;)</code></pre>
+<h3>Constrain the account and the feature</h3>
+<p>I run the web service as a low-privilege account. No sudo rights. Read-only filesystem where possible. Then I ask a plain question. Does a public ping utility need to exist at all. Removing a needless diagnostic feature deletes the attack surface. That beats defending a feature nobody requires.</p>
+<pre class="term"><code># Review the service account:
+id www-data
+sudo -l -U www-data</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I replay the semicolon identity probe on the fixed utility. It should be rejected, or treated as an invalid hostname. A legitimate ping of a valid address should still return results.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>A shell command built by concatenation is dangerous. Metacharacters turn data into operating-system commands.</li><li>Harmless probes like id prove injection. I do not need to risk damage to prove the point.</li><li>Blocklists leak. There are too many separator spellings. Removing the shell is the structural fix.</li><li>Argument-array execution plus strict allowlist validation keeps input inert by construction.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

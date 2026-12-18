@@ -1,20 +1,81 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SQL Injection Test — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab SQL Injection Test: SQL injection, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>SQL Injection Test: Breaking the Login Query — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab SQL Injection Test: Breaking the Login Query (Classic authentication bypass through unsanitised SQL input): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>SQL Injection Test</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: SQL injection</p>
-<h2>What this lab teaches</h2><p>A login form that builds SQL by string concatenation can be bypassed with input that makes the WHERE clause always true.</p>
-<h2>How I approached it</h2><p>Slip SQL into login form to sign in without password.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Start with classic probes, observe error messages, and move to UNION extraction only if you need data.</p>
-<h2>The lesson</h2><p>Prepared statements stop login SQLi.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/sql-injection-test">hackerdna.com/labs/sql-injection-test</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>SQL Injection Test: Breaking the Login Query</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Classic authentication bypass through unsanitised SQL input · ~1482 words · Lab: <a href="https://hackerdna.com/labs/sql-injection-test">hackerdna.com/labs/sql-injection-test</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>SQL injection is the textbook web flaw. There is a reason. It is simple to understand. The impact is bad. And I still find it in production code. The fix has been known for decades. This lab gives me a login form. The backend builds a query by gluing my input into a SQL string. So I supply the right characters. I escape the data context. I start writing query logic myself. The database returns a row. I never gave a valid password. I also learn how auth queries are usually built. Why comments and boolean conditions help an attacker. And how errors leak the shape of the query. I am not memorising one magic payload. I am learning the pattern. Input reaching a query. That is the thing to spot.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 330" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Confirm injection with a b</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Craft the authentication b</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Handle quoting and spacing</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Log in and confirm the ses</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Consider what else the fla</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Study the login form and its request</h3>
+<p>I open the login page and view source. I submit a harmless test login. I watch the network tab or intercept the request. I note parameter names. I note GET or POST. I note what failure looks like. I need a baseline. Injection shows up as a difference. Changed error text. A different redirect. A success message where failure belongs.</p>
+<pre class="term"><code>curl -s http://TARGET/login
+curl -s -X POST http://TARGET/login -d &#x27;username=test&amp;password=test&#x27;</code></pre>
+<h3>Probe with a single quote</h3>
+<p>My first probe is simple. One apostrophe in the username field. If input is glued into SQL, that quote ends the string early. The rest of the query becomes syntax garbage. I may get a database error. Or a visibly different page. A clean generic rejection suggests proper handling. A raw SQL error is close to a confession. My input reached the query unescaped.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/login -d &quot;username=&#x27;&amp;password=test&quot;</code></pre>
+<h3>Infer the query structure from responses</h3>
+<p>I think about the backend query. It probably selects a user where username and password match my values. Each probe tests a hypothesis. Is the password checked in SQL or in app code. Does the app need exactly one row, or any row. I use boolean probes. True condition against false condition. That reveals structure even with no error output.</p>
+<pre class="term"><code># Hypothesised backend query:
+# SELECT * FROM users WHERE username = &#x27;&lt;input&gt;&#x27; AND password = &#x27;&lt;input&gt;&#x27;;</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Confirm injection with a boolean pair</h3>
+<p>I confirm injection with a boolean pair. One payload makes the condition always true. One makes it always false. Everything else stays the same. If responses differ as predicted, my input ran as SQL logic. It was not treated as inert data. This controlled test matters. It proves the class of flaw. It also tells me the query evaluates my expressions as I thought.</p>
+<pre class="term"><code>curl -s -X POST http://TARGET/login -d &quot;username=admin&#x27; AND &#x27;1&#x27;=&#x27;1&amp;password=x&quot;
+curl -s -X POST http://TARGET/login -d &quot;username=admin&#x27; AND &#x27;1&#x27;=&#x27;2&amp;password=x&quot;</code></pre>
+<h3>2. Craft the authentication bypass</h3>
+<p>Now I reshape the query. I close the username string. I add a comment sequence. The database ignores the rest, including the password check. So the named account returns on username alone. An always-true OR condition also works. It satisfies the WHERE clause for the first row. That row is often an admin. I try the targeted version first. Logging in as a known account is cleaner.</p>
+<pre class="term"><code># Username field (lab only):
+admin&#x27; -- 
+# The trailing space matters: SQL comments need separation from following text.</code></pre>
+<h3>3. Handle quoting and spacing quirks</h3>
+<p>Payloads fail for small reasons. A missing space after the comment marker. A database that wants a hash symbol. An app that trims trailing space before building the query. So I vary one element at a time. Comment style. Quote balance. I read each response for clues. The concept is simple. The dialect decides the spelling that actually runs.</p>
+<pre class="term"><code># Variants to test one at a time in the lab:
+# admin&#x27;--   admin&#x27;#   admin&#x27;/*   &#x27; OR &#x27;1&#x27;=&#x27;1&#x27; -- </code></pre>
+<h3>4. Log in and confirm the session</h3>
+<p>I submit the working payload in the browser. Cookies and redirects then behave like they do for a real user. I confirm I reached an authenticated page. Not just an error that looks different. I check whose account I hold. What role it has. Whether the session persists. I confirm impact precisely. I do not wander into data the exercise does not need.</p>
+<pre class="term"><code># Browser: open http://TARGET/login, enter the payload as the username,
+# any value as the password, and confirm the authenticated landing page.</code></pre>
+<h3>5. Consider what else the flaw exposes</h3>
+<p>A login bypass may be only the visible part. The same pattern elsewhere could allow UNION extraction of other tables. Error-based leakage. Or blind boolean exfiltration, one bit at a time. I do not need to dump the lab database. But I name these possibilities in my notes. That is why injection severity is high. The first symptom looks small. The reach may not be.</p>
+<pre class="term"><code># Impact notes: auth bypass now; potential data extraction
+# via UNION / boolean / time-based techniques if other inputs share the flaw.</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>The app confuses code with data. That is the flaw. When my input is concatenated into SQL, the parser cannot tell the developer&#x27;s statement from my characters. A quote ends the data part. Everything after it is parsed as fresh SQL. So I get partial authorship of the query. Filtering fails here. Attackers have many encodings. Many comment styles. Many equivalent expressions. And real users may need apostrophes in their names. Parameterised queries fix this in structure. The statement shape goes to the database separately from values. Values are bound as data. They cannot change the parse tree. That is why prepared statements are the real fix. Blocklists just chase spellings. There are variants too. Second-order injection stores a value safely at first. Later another feature reuses it in a fresh query. It detonates there. Blind variants leak through true or false answers. Or through delays. Error-based and UNION-based forms leak more directly. ORMs reduce risk. But raw fragments reopen the hole. Dynamic ordering clauses too. Hand-built report filters too. A WAF may slow me. Escaping may slow me. Length limits may slow me. None replaces bound parameters. Mature teams add code review. Static analysis. Regression tests with hostile payloads. Database monitoring. Least-privilege accounts. After discovery, I rotate exposed credentials. Invalidate sessions. Review audit trails for bulk exports. Check for new accounts or scheduled jobs. Hunt sibling endpoints by the same author. I separate confirmed extraction from theoretical reach. I quantify affected records. I preserve evidence. Then I trace how unsafe query building passed design, review and testing. That turns a bad day into a process fix.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I forget the space after the double-dash comment and the payload dies. The database treats it as an operator. Small detail. Real failure.</li><li>An OR bypass may land me in an ordinary account. I do not assume the first row is admin. I check who I actually am.</li><li>One failed payload does not mean the form is safe. A different comment style may work. A different quote balance may work.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Use parameterised queries everywhere</h3>
+<p>I use parameterised queries everywhere. Prepared statements and bound parameters. Not only on the login form. Search, reporting and admin functions too. I audit the whole codebase. Injection flaws cluster. A developer copies one unsafe pattern into many places.</p>
+<pre class="term"><code># Python sqlite3 example:
+cursor.execute(
+    &#x27;SELECT id FROM users WHERE username = ? AND password_hash = ?&#x27;,
+    (username, password_hash),
+)</code></pre>
+<h3>Hash passwords and compare safely</h3>
+<p>I store passwords with Argon2id or bcrypt. I verify them in app code against the fetched hash. I do not compare plaintext inside SQL. If the table leaks, damage is limited. The password field also leaves the query. That shrinks the injection surface of login itself.</p>
+<pre class="term"><code># Pseudocode:
+row = fetch_user(username)
+if row and verify_password(password, row.password_hash):
+    start_session(row)</code></pre>
+<h3>Add defence in depth</h3>
+<p>I add defence in depth. The app runs with a least-privilege database account. It cannot read unrelated schemas. I suppress raw database errors in production. I log auth anomalies. None of this fixes injection alone. Together it reduces blast radius. It also makes attempts visible.</p>
+<pre class="term"><code># Example: grant only what the app needs
+# GRANT SELECT, INSERT, UPDATE ON app_db.users TO &#x27;app_user&#x27;@&#x27;localhost&#x27;;</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I replay the bypass payload on the fixed login. I should get a normal failure. Then I confirm a legitimate lab login still works. I also check a surname with an apostrophe. It should be accepted as data.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Injection is code-versus-data confusion. Input that reaches a query as syntax becomes attacker logic.</li><li>A quote probe and a true/false pair confirm the flaw. I do that before any bypass attempt.</li><li>Comments can cut off the password check. Always-true conditions can satisfy the whole WHERE clause.</li><li>Parameterised queries remove the bug class. Blocklists only chase payload spellings.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

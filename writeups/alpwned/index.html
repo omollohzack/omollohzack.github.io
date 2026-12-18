@@ -1,20 +1,90 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Alpwned — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Alpwned: SQL injection + privesc, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Alpwned (SQL injection to shell access and local privilege escalation): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Alpwned</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: SQL injection + privesc</p>
-<h2>What this lab teaches</h2><p>Unsanitised input in a SQL query lets you rewrite the query: bypass login, dump tables, and sometimes write files or run commands through the database.</p>
-<h2>How I approached it</h2><p>Bypass login with crafted query, get shell, escalate.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Test with a quote, confirm injection, extract schema methodically, and check what privileges the DB user holds.</p>
-<h2>The lesson</h2><p>Parameterised queries everywhere.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/alpwned">hackerdna.com/labs/alpwned</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: SQL injection to shell access and local privilege escalation · ~1502 words · Lab: <a href="https://hackerdna.com/labs/alpwned">hackerdna.com/labs/alpwned</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>Alpwned is three old weaknesses chained together. An injectable parameter. A database account with too much power. Then a local misconfiguration that turns a low shell into root.</p>
+<p>Each stage is its own discipline. First I find the injection context and extract data carefully. I do not fire automated tools blindly. Then I check what the database user can actually do. Writing a web shell depends on privileges, file permissions and server config. That varies a lot. Finally, with a shell as the service account, I check sudo, writable scripts, cron and capabilities for the intended seam.</p>
+<p>Everything here targets TARGET, with placeholder credentials and no real data. The defence is layered the same way. Parameterised queries kill the injection. A least-privilege database account blocks file write. A read-only web root stops shell placement. Tight sudo and cron deny the last step. Break any one link and the incident is contained.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Confirm and characterise t</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Extract schema and lab dat</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Assess file-write and comm</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Place and verify a minimal</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Upgrade to a stable shell</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Enumerate local privilege </text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Enumerate services and the web app</h3>
+<p>I start with a polite service scan of TARGET. Then I browse the app by hand. What is it for. Where is login. Where is search. What are the parameter names. I note errors, page titles and tech fingerprints. But banners are hints, not truth. A map of inputs beats a scanner report. Injection lives in specific parameters and contexts.</p>
+<pre class="term"><code>nmap -sV -sC TARGET
+curl -s http://TARGET/ | head -n 40</code></pre>
+<h3>Probe inputs for injection behaviour</h3>
+<p>For each parameter I compare four responses. A normal value. A single quote. A true condition. A false condition. I watch status, length and content. Consistent true and false behaviour is stronger evidence than an error message. I keep a small table. Parameter, payload class, response. That tells me which technique fits. Union, boolean-blind, time-based, or error-based.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/item?id=1&#x27; | wc -c
+curl -s &#x27;http://TARGET/item?id=1%20AND%201=1&#x27; | wc -c
+curl -s &#x27;http://TARGET/item?id=1%20AND%201=2&#x27; | wc -c</code></pre>
+<h3>Identify database type and privileges</h3>
+<p>Through the injection point, I fingerprint the database. Engine, current user, current database, version. Privileges matter early. File write and command execution depend on grants like FILE or SUPER. They depend on secure_file_priv. And on whether the database process can write into the web root. Knowing the limits stops wasted shell attempts.</p>
+<pre class="term"><code># Through the injectable parameter, test expressions such as:
+# UNION SELECT user(), database(), version() -- </code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Confirm and characterise the injection</h3>
+<p>I find the column count first. ORDER BY, or UNION SELECT NULL, step by step. Then I find which columns actually show on the page. Then the comment syntax that ends the original query cleanly. I record each response as I go. Methodical work turns a flaky trick into a reliable channel. It also shows defenders exactly which query shape I abused.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/item?id=1%20ORDER%20BY%203--%20&#x27;
+curl -s &#x27;http://TARGET/item?id=-1%20UNION%20SELECT%201,2,3--%20&#x27;</code></pre>
+<h3>2. Extract schema and lab data</h3>
+<p>I query information_schema for tables and columns. Then I extract only what I need to progress. Application usernames. Password hashes, for offline analysis. I do not dump whole tables when a targeted query answers the question. Restraint is ethical. It is also faster. I note the hash format before cracking, and I use only wordlists the lab allows.</p>
+<pre class="term"><code>curl -s &quot;http://TARGET/item?id=-1 UNION SELECT 1,table_name,3 FROM information_schema.tables WHERE table_schema=database()-- -&quot;</code></pre>
+<h3>3. Assess file-write and command paths</h3>
+<p>I check the FILE privilege. I check what secure_file_priv allows. I work out where the web root is, from config clues and error messages. If INTO OUTFILE looks viable, a small test file proves write access first. If file write is blocked, I look at the other chain the lab may intend. Extracted hashes reused over SSH, for example.</p>
+<pre class="term"><code>curl -s &quot;http://TARGET/item?id=-1 UNION SELECT 1,@@secure_file_priv,3-- -&quot;
+# Also check grants for the current database user via the injection</code></pre>
+<h3>4. Place and verify a minimal web shell</h3>
+<p>Where the lab allows it, I write a tiny command page into the web root. Then I request it with a harmless id. I keep the shell minimal. I note its exact path for cleanup. I confirm which identity it runs as. A bloated shell only adds noise and failure modes. I want a reliable bridge to a proper session, not a toolkit.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/shell.php?cmd=id&#x27;
+curl -s &#x27;http://TARGET/shell.php?cmd=hostname;pwd&#x27;</code></pre>
+<h3>5. Upgrade to a stable shell</h3>
+<p>I use the web shell to connect back to my lab listener. Then I stabilise the terminal with a pseudo-TTY. Editors and enumeration tools behave after that. I confirm hostname and identity straight away. I set a sensible PATH and TERM. Stability matters here. Privilege enumeration prints long output, and long output is easy to misread one command at a time.</p>
+<pre class="term"><code>nc -lvnp 4444
+# From the web shell, connect back using a lab-approved method, then:
+python3 -c &#x27;import pty; pty.spawn(&quot;/bin/bash&quot;)&#x27;</code></pre>
+<h3>6. Enumerate local privilege boundaries</h3>
+<p>I collect the local picture in one pass. Identity, groups, sudo rights, SUID binaries, capabilities, writable root-owned files, cron schedules. I read service config only inside lab scope. I am looking for the deliberate seam. A sudo rule for an interpreter. A root cron job running a writable file. Credentials reused by a privileged service. I verify each candidate before I use it.</p>
+<pre class="term"><code>id; sudo -l 2&gt;/dev/null
+find / -perm -4000 -type f 2&gt;/dev/null
+getcap -r /usr/bin 2&gt;/dev/null; crontab -l 2&gt;/dev/null; ls -la /etc/cron*</code></pre>
+<h3>7. Escalate, prove, and clean up</h3>
+<p>I use the verified seam to get root. I prove it with id. Then I remove the web shell and test files. I restore modified scripts and permissions. In the report I separate the stages, with the privilege I held at each one. The owners differ. Developers fix queries. Database admins fix grants. System admins fix sudo and cron. A blended report gets half fixed.</p>
+<pre class="term"><code>id; hostname
+rm -f /var/www/html/shell.php  # path as placed in the lab</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Each layer trusted the one before it too much. String-built SQL let my input change the query logic. The database account could write files, beyond its data role. The web server executed content from a writable directory. Local rules gave the service account a path to root.</p>
+<p>None of that needed an exotic technique. The severity came from composition. So defence in depth is practical here, not a slogan. Parameterised queries stop stage one. A database user without FILE stops stage two. A read-only web root, with script execution off in upload areas, stops stage three. Minimal sudo stops stage four.</p>
+<p>I test those layers on their own. I also monitor for the signals. Database file writes. New files in the web root. A database process spawning a shell. Any one control can fail. The others should still hold.</p>
+<p>For response, I preserve the evidence before rebuilding. Web logs, database audit trails, process ancestry, file timestamps, auth records. This chain crosses several kinds of telemetry. And I am careful with backups. Restoring a compromised snapshot can bring back rogue accounts, triggers or scheduled jobs. Recovery means comparing against a known-good baseline, not just restoring.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Running an automated injection tool at full speed first. It makes noise. Stacked or destructive payloads can also corrupt lab data.</li><li>Assuming INTO OUTFILE always works. secure_file_priv, FILE grants, AppArmor and web-root permissions block it often. I check privileges first.</li><li>Leaving the web shell in place after escalation. That turns a controlled exercise into a persistent backdoor. It also invalidates retesting.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Parameterise every query</h3>
+<p>I use prepared statements with bound parameters for all user input. Search, pagination, everything. Sort keys go through a fixed allowlist dictionary, never straight into SQL. I add review rules and tests that hunt for string-formatted SQL. ORM raw-query escape hatches get treated as review triggers, every time.</p>
+<pre class="term"><code>cursor.execute(&#x27;SELECT * FROM items WHERE id = %s&#x27;, (item_id,))</code></pre>
+<h3>Least-privilege database and web root</h3>
+<p>The app database user gets only the tables and operations it needs. No FILE. No SUPER. No GRANT. secure_file_priv points away from the web root, or is disabled. The web root is read-only to the server process. Script execution is off in upload directories. Then even a write primitive cannot become code execution.</p>
+<pre class="term"><code>REVOKE FILE, SUPER ON *.* FROM &#x27;app&#x27;@&#x27;localhost&#x27;;
+GRANT SELECT, INSERT, UPDATE ON appdb.* TO &#x27;app&#x27;@&#x27;localhost&#x27;;</code></pre>
+<h3>Tighten local privilege rules</h3>
+<p>I audit sudoers for interpreters, editors, pagers and wildcards. Root cron scripts stay root-owned and non-writable. I review SUID binaries and capabilities after package installs. And I alert on new web-root files, and on database processes spawning shells. Those signals catch the chain even if one preventive control slips.</p>
+<pre class="term"><code>sudo -l -U www-data
+find /etc/cron* -type f -exec ls -l {} \;</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>In a fresh lab, the original payloads should return no data and no errors. The database user should not be able to write files. A test shell in uploads should not execute. Sudo and cron should show no seam. Normal search and login should still work.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Injection severity depends on database privileges and filesystem layout, not just data access.</li><li>I characterise the injection by hand before I automate extraction or shell placement.</li><li>A web shell is a bridge. Stabilise, enumerate, escalate through a verified seam, then remove it.</li><li>Parameterisation, least privilege, a read-only web root and tight sudo each break this chain alone.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

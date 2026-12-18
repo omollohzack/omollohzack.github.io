@@ -1,20 +1,81 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hack This Site — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Hack This Site: JavaScript deobfuscation, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Hack This Site: JavaScript Deobfuscation Login — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Hack This Site: JavaScript Deobfuscation Login (Reading obfuscated client-side JavaScript to recover the login logic): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>Hack This Site</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: JavaScript deobfuscation</p>
-<h2>What this lab teaches</h2><p>Obfuscated JavaScript still runs in your browser, so it can be beautified, read and understood. The login logic is all there.</p>
-<h2>How I approached it</h2><p>Unscramble page JS to find login check and pass it.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Beautify the script, rename variables by what they do, and follow the comparison that decides success.</p>
-<h2>The lesson</h2><p>Obfuscated client code is still readable.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/hack-this-site">hackerdna.com/labs/hack-this-site</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Hack This Site: JavaScript Deobfuscation Login</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Reading obfuscated client-side JavaScript to recover the login logic · ~1507 words · Lab: <a href="https://hackerdna.com/labs/hack-this-site">hackerdna.com/labs/hack-this-site</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>Some logins check credentials in the browser. That is a basic architecture mistake. If the password ships in JavaScript, it is not secret. If the validation algorithm ships there, same problem. Every anonymous guest gets the code. It may be encoded. Scrambled. Hidden behind confusing layers. But it is there. In this lab I inspect the source. I find the validation script. I deobfuscate it slowly. I rename variables. I undo string encodings. I trace comparisons. At some point the expected credential becomes plain. Or the transformation it must satisfy does. The skill transfers. Reading messy code. Using DevTools as a lab. Remembering one rule. Anything client-side is observable and modifiable by the person running the browser. Security decisions belong on the server.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Beautify the obfuscated sc</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Find the comparison that g</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Decode the hidden strings</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Trace any transformation a</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Recover the credential and</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Consider the shortcut you </text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>View the page source, not just the rendered page</h3>
+<p>The rendered form tells me little. The source tells me more. I open view-source or the Elements panel. I look for script tags, inline functions and submit handlers. I note one key thing. Does the form post to a server. Or does JavaScript decide success locally. That decides if deobfuscation is even the right attack.</p>
+<pre class="term"><code>curl -s http://TARGET/ | grep -n -i -E &#x27;&lt;script|onsubmit|password&#x27;</code></pre>
+<h3>Inventory every script the page loads</h3>
+<p>External scripts often hold the real logic. The HTML stays clean. So I list every script file and fetch it directly. I check sizes and names. A small validation script beats a minified library as a starting point. I save local copies. Then I can annotate and reformat. I can experiment without losing my place on reload.</p>
+<pre class="term"><code>curl -s http://TARGET/ | grep -oE &#x27;src=&quot;[^&quot;]+\.js&quot;&#x27;
+curl -s http://TARGET/&lt;script-name&gt;.js -o login.js</code></pre>
+<h3>Watch what happens on a failed login</h3>
+<p>I submit wrong credentials with the Network tab open. If no request leaves the browser, validation is client-side. The rejection is instant. The answer must be derivable from delivered code. If a request does fire, I note the endpoint and response. Then JavaScript may be a decoy. Or only a first filter before real server checking.</p>
+<pre class="term"><code># Browser: DevTools -&gt; Network tab -&gt; submit wrong credentials.
+# No outgoing request = the check happens entirely in the page.</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Beautify the obfuscated script</h3>
+<p>Obfuscators make dense walls of text. Variables become single letters. Strings hide in encoded arrays. I format the script first. Pretty-print in DevTools. Or a local beautifier. Indentation restores control flow. Structure alone often shows the validation function. Its inputs. The comparison that decides success. I do this before decoding anything.</p>
+<pre class="term"><code># In DevTools Sources panel, click the { } pretty-print button,
+# or locally:
+npx prettier --write login.js</code></pre>
+<h3>2. Find the comparison that gates success</h3>
+<p>I search the formatted code for equality checks and string comparisons. I also search for the success redirect or message. Then I work backwards from victory. Whatever function opens the protected page is guarded by a condition. The operands of that condition are the heart of the puzzle. I rename variables as I understand them. A meaningless name becomes enteredPassword. Honest labels help me think.</p>
+<pre class="term"><code>grep -n -E &#x27;===|==|location|success|alert&#x27; login.js | head -n 50</code></pre>
+<h3>3. Decode the hidden strings</h3>
+<p>Hidden strings come in many forms. Hex escapes. Base64 blobs. Character-code arrays. Reversed strings. A helper decodes them at runtime. I do not reverse each one by hand. I let the browser work. I set a breakpoint after decoding. Or I copy the helper into the console and call it with stored values. The page&#x27;s own decoder is the fastest honest route to plaintext.</p>
+<pre class="term"><code>// In the browser console, reuse the page&#x27;s own decoder:
+// decodeFunction(storedValue)  -&gt;  readable string</code></pre>
+<h3>4. Trace any transformation applied to your input</h3>
+<p>Sometimes the expected value is not stored directly. My entry gets transformed first. Reversed. Shifted by character codes. Hashed with a simple custom routine. Then compared with a stored result. I trace it with a known test input. I log intermediate values. Then I invert it, or brute-force the small space it implies. The algorithm matters more than the answer. This pattern recurs in licence checks.</p>
+<pre class="term"><code>// Console experiment with a known input:
+// transform(&#x27;test&#x27;) and compare each intermediate step by hand.</code></pre>
+<h3>5. Recover the credential and log in normally</h3>
+<p>Once I know the expected value, I enter it in the normal form. I do not tamper with the page. That proves the secret is genuinely correct. Not an artefact of console manipulation. The moment feels anticlimactic. No exploit fired. No server breached. I just read what the site handed me. That is the lesson. Real client-side checks fall quietly like this.</p>
+<pre class="term"><code># Enter the recovered lab credential in the normal form at http://TARGET/
+# and confirm the success page loads.</code></pre>
+<h3>6. Consider the shortcut you did not need</h3>
+<p>I also note the shortcuts I did not need. Edit the validation function to always return true. Or go straight to the success URL. Those work because the browser is my environment. I record them beside the deobfuscation route. That shows the full picture. Client-side enforcement fails at every level. Not only where the password was hidden.</p>
+<pre class="term"><code>// Console thought experiment: what if the check function
+// were replaced with one that always returns true?</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>This is a trust-boundary error. Code delivered to the browser runs on hardware I control. Under a debugger I own. Every string and comparison is open for inspection. Obfuscation raises reading effort a bit. It cannot create secrecy. The browser must decode the check to run it. So I can replay that decoding at leisure. This is security through obscurity. It collapses against patience, a beautifier and a breakpoint. Real authentication happens server-side. Passwords compare against salted hashes the client never sees. The server issues sessions. Protected resources stay withheld until the server is satisfied. JavaScript checks still help user experience. Empty-field feedback is fine. They must never decide access. Modern frontends do not change this. Minified bundles. Transpiled modules. Source maps left in production. WebAssembly parts. Environment variables baked into builds. All can expose endpoints, feature flags, internal hostnames, analytics IDs or privileged keys. DevTools overrides and request interception let me alter state. Local storage inspection too. I can replay calls and explore hidden routes. CSP and Subresource Integrity help with some tampering risks. Neither turns a browser-delivered secret into a real secret. Privileged keys belong behind a backend proxy. Public tokens need narrow scope and quick expiry. Every API request needs server-side authorisation. I assume the whole client bundle will be read. By competitors. Researchers. Intruders. Release process helps too. Separate public config from private config. Scan bundles in CI. Disable production source maps. Inventory third-party scripts. Rehearse key rotation before an emergency. Bug-bounty scope should invite exposed-credential reports. Monitoring should watch for odd use of any token that once shipped. And frontend developers need the trust boundary clear in their heads. Concealment is not protection.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I do not read the minified wall as-is. I beautify first. Formatting alone reveals most of the structure.</li><li>I do not decode strings by hand if the page has a decoder. The console runs it instantly. And accurately.</li><li>Editing the function to return true is a bypass. It is not recovering the credential. The lab asks for the credential. I find it.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Move authentication to the server</h3>
+<p>I move authentication to the server. I validate against salted password hashes there. I issue an unpredictable session ID only after success. Every restricted resource checks the session server-side. The browser gets the form and the result. Never the expected password. Never logic that reveals it.</p>
+<pre class="term"><code># Server-side pseudocode:
+if verify_password(submitted, stored_hash):
+    create_session(user)
+else:
+    reject()</code></pre>
+<h3>Treat client-side checks as cosmetic</h3>
+<p>I treat client-side checks as cosmetic. JavaScript can flag an empty field. That is friendly feedback. But I design protected actions as if that code did not exist. Visitors can read it, change it or skip it. The server authorises each request on its own.</p>
+<pre class="term"><code>// Client-side: UX hints only. Never the access decision.
+if (!passwordField.value) showHint(&#x27;Password required&#x27;);</code></pre>
+<h3>Audit shipped code for embedded secrets</h3>
+<p>I audit shipped code for embedded secrets. Passwords, API keys and tokens do not belong in frontend bundles. I search before deployment. I rotate anything that ever shipped to browsers. Secret scanning in the pipeline catches this at commit time. That beats learning from an attacker.</p>
+<pre class="term"><code>grep -RInE &#x27;password|api[_-]?key|secret&#x27; ./public/ ./src/</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I confirm the recovered credential logs in through the untouched form. Then I check the Network tab. If no server request validates it, the client-side flaw is proven.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Anything shipped to the browser is readable. Obfuscation delays reading. It does not prevent it.</li><li>I beautify first. Then I work backwards from the success condition. The validation logic shows up fast.</li><li>The console runs the page&#x27;s own decoder. I use it on the page&#x27;s own hidden strings.</li><li>Authentication belongs on the server. Client-side checks are decoration only.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

@@ -1,20 +1,91 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Query Quake — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Query Quake: SQL injection to RCE, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Query Quake (SQL injection escalating to remote code execution): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Query Quake</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: SQL injection to RCE</p>
-<h2>What this lab teaches</h2><p>SQL injection plus a privileged database account can become remote code execution through file-write or command features of the DB engine.</p>
-<h2>How I approached it</h2><p>Break DB query, leverage DB features to run code.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>After confirming injection, check the DB user&#x27;s privileges before assuming data theft is the ceiling.</p>
-<h2>The lesson</h2><p>Least-privilege DB accounts limit blast radius.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/query-quake">hackerdna.com/labs/query-quake</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: SQL injection escalating to remote code execution · ~1466 words · Lab: <a href="https://hackerdna.com/labs/query-quake">hackerdna.com/labs/query-quake</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>This lab is about the moment a data flaw becomes a host compromise. A lot of teams rate SQL injection as a confidentiality issue. Someone reads rows they should not. That is where the thinking stops.</p>
+<p>But database servers sit close to powerful features. File write. User-defined functions. Extensions. Linked servers. In some engines, operating-system commands. If the app connects with an over-privileged account, an injectable parameter can become a shell.</p>
+<p>So I characterise the injection first. I identify the engine and the account privileges. Then I check which escalation feature this environment actually permits. I do not assume a universal recipe.</p>
+<p>I compare the paths. Writing a web shell. Calling a command-execution function. Reusing extracted credentials. Then I take the one the lab intends. And if escalation is not possible, I say so. Data exposure only is a valid conclusion.</p>
+<p>The defence mirrors the chain. Parameterised queries. Least-privilege accounts. Dangerous features off. Read-only web roots. Network separation between app and database. Monitoring for a database process spawning a shell.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Establish a reliable extra</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Read schema grants and con</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Evaluate the intended RCE </text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Prove code execution harml</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Stabilise shell and enumer</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Escalate privileges if a s</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Map injectable surfaces</h3>
+<p>I catalogue the parameters. Search, filter, login, sorting, reporting. Which take free text, which take numbers, which take identifiers. Sorting and column-name parameters get concatenated often, because placeholders cannot bind identifiers. They are easy to overlook. I record normal request and response pairs, so my tests have a trustworthy comparison.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/search?q=lab&#x27; | head -n 30
+curl -s &#x27;http://TARGET/report?sort=name&#x27; | head -n 30</code></pre>
+<h3>Determine injection type</h3>
+<p>I use quote, boolean and timing probes to classify the flaw. Error-based, union-based, boolean-blind, or time-blind. I note if the context is numeric or string. Classification decides my extraction speed and payload grammar. A login form may fall to a tautology. A search field may reflect union results straight onto the page.</p>
+<pre class="term"><code>curl -s &quot;http://TARGET/search?q=lab&#x27; AND &#x27;1&#x27;=&#x27;1&quot; | wc -c
+curl -s &quot;http://TARGET/search?q=lab&#x27; AND &#x27;1&#x27;=&#x27;2&quot; | wc -c</code></pre>
+<h3>Fingerprint engine and account</h3>
+<p>Through the injection, I pull version, current user, current database and host, using engine-specific functions. Then I look at grants and config. The things that govern file access and command features. MySQL, PostgreSQL, MSSQL and SQLite all behave differently here. So I fingerprint before I reach for a technique from memory.</p>
+<pre class="term"><code># Examples through the injection point:
+# SELECT version(), current_user, current_database()</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Establish a reliable extraction channel</h3>
+<p>I find the column count and the reflected positions for union extraction. Or I build a boolean oracle that answers one bit at a time, for blind cases. If I automate, it is my own small script, throttled, so the lab service stays healthy. A reliable channel comes first. Without it I am guessing at schema, grants and config.</p>
+<pre class="term"><code>curl -s &quot;http://TARGET/search?q=-1&#x27; UNION SELECT 1,2,3-- -&quot;
+# Adjust column count until the response stabilises</code></pre>
+<h3>2. Read schema, grants, and configuration</h3>
+<p>I enumerate tables and columns. Then I focus on the privilege facts. The account grants. File-privilege settings. Extension availability. Data directory paths. I extract app credentials or hashes only if an authorised alternative path needs them. This evidence decides which RCE route is real here. It stops noisy attempts at features that are switched off.</p>
+<pre class="term"><code># Through the injection, query information_schema and grant views
+# Record: current user, FILE/SUPER equivalents, secure file paths</code></pre>
+<h3>3. Evaluate the intended RCE feature</h3>
+<p>I compare candidate features against what I verified. INTO OUTFILE or lo_export style file write. COPY TO PROGRAM. xp_cmdshell. User-defined functions. Writing into a plugin directory. I check each prerequisite explicitly. Write permission on the web root. Superuser status. Choosing from evidence is the core skill. Shotgun payloads teach me nothing, and they can crash services.</p>
+<pre class="term"><code># Decision checklist: engine? account privilege? writable path?
+# web root known? script execution in that path? egress allowed?</code></pre>
+<h3>4. Prove code execution harmlessly</h3>
+<p>I use the chosen feature for a harmless proof. An identity command. Or a marker file, if that is what the path supports. I confirm the operating-system user it ran as. id, hostname, a text marker. Small first. If I write a web shell, it stays minimal. I record its path, and I request it once with id before building a session.</p>
+<pre class="term"><code>curl -s &#x27;http://TARGET/marker.php?cmd=id&#x27;
+# Or read back the marker file created via the database feature</code></pre>
+<h3>5. Stabilise shell and enumerate host</h3>
+<p>I turn one-shot execution into an interactive lab shell. I stabilise the terminal. Then I enumerate identity, network position, writable paths, sudo, cron and SUID binaries. I pay attention to topology. Do the database and web tiers share a host. That explains why file write became code execution. It also shapes my segmentation advice in the report.</p>
+<pre class="term"><code>id; hostname; pwd; ls -la
+sudo -l 2&gt;/dev/null; ss -tlnp 2&gt;/dev/null | head</code></pre>
+<h3>6. Escalate privileges if a seam exists</h3>
+<p>I follow the verified local seam if one exists. A sudo rule. A writable root cron script. A capability. I prove each transition with id. If no seam exists, I state that clearly. I do not force a kernel exploit. A database-to-shell chain is already critical. Honest scoping makes the report credible. Then I remove shells and marker files.</p>
+<pre class="term"><code>find / -perm -4000 -type f 2&gt;/dev/null
+getcap -r /usr/bin 2&gt;/dev/null; ls -la /etc/cron* 2&gt;/dev/null</code></pre>
+<h3>7. Document the chain with prerequisites</h3>
+<p>I write the finding as stages, with prerequisites. Injectable parameter. Account privilege. Feature used. Writable path. Executing user. Escalation seam. Tokens and hashes redacted. Stage-level writing lets each owner fix their layer. Retesters can then check that breaking any prerequisite closes the chain, not just the first payload.</p>
+<pre class="term"><code># Report skeleton: parameter -&gt; privilege -&gt; feature -&gt; shell user -&gt; root seam</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Three conditions have to meet. The query is attacker-controlled. The database account holds privileges beyond data access. And the host lets database output become executable code or commands.</p>
+<p>Those features were built for administrators. Bulk file export. Extensions. External procedures. They assume only trusted operators can reach them. Injection breaks that assumption. It lends the app database identity to a visitor.</p>
+<p>Managed databases now disable many of these paths. That is exactly why privilege auditing matters. The same injection is a data leak in one deployment. In another, it is full compromise. Severity should reflect the chain I demonstrated, not just the first query.</p>
+<p>So defence layers up. Parameterisation. Least-privilege accounts. Dangerous features disabled. Separate database and web hosts. Read-only code directories. Detection for a database writing files or spawning shells.</p>
+<p>I watch the quiet copies too. Read replicas, analytics copies and warehouse exports often inherit production credentials with weaker network controls. Migration accounts keep DDL rights long after deployment. I separate those from runtime accounts, and I revoke them after use. Triggers, stored procedures and scheduled events also deserve a look. Persistence inside the database can survive an app redeploy.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Copying an RCE payload for the wrong engine, or without checking grants. Then calling the lab broken when the feature was never enabled.</li><li>Dumping whole databases. Schema, grants and config answers prove impact faster, with far less exposure.</li><li>Forgetting the second half. File write is only RCE if the path is web-accessible and script execution is on there. I verify both before claiming a shell.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Parameterise and allowlist identifiers</h3>
+<p>I bind all values as parameters. Sortable columns go through a fixed allowlist dictionary. I review raw SQL in ORMs, reporting builders and stored procedures, where concatenation survives. Then I add injection payloads to automated tests for every search, filter and sort parameter. A regression should fail the build.</p>
+<pre class="term"><code>allowed = {&#x27;name&#x27;: &#x27;name&#x27;, &#x27;date&#x27;: &#x27;created_at&#x27;}
+order = allowed.get(request_sort, &#x27;name&#x27;)</code></pre>
+<h3>Strip database privileges and dangerous features</h3>
+<p>App accounts hold only the table operations they need. Never superuser, file, or extension-creation rights. I disable command-execution procedures. I restrict file export directories. I review extensions regularly. And I separate migration accounts, which need DDL, from runtime accounts, which almost never do.</p>
+<pre class="term"><code>REVOKE SUPER, FILE ON *.* FROM &#x27;app&#x27;@&#x27;%&#x27;;
+-- Disable xp_cmdshell / COPY TO PROGRAM equivalents per engine</code></pre>
+<h3>Segment tiers and monitor the chain</h3>
+<p>Database and web tiers live on separate hosts or containers. Code directories are read-only to both service accounts. Script execution is off in writable areas. I alert on database file writes, new web-root files, and shells parented by database or web workers. Segmentation means a query flaw cannot trivially become host code.</p>
+<pre class="term"><code># Alert ideas: DB process spawns shell; new .php in web root;
+# bulk export to file; grants changed for app account</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I retest the original payloads. No data, no file write, no command execution should result. The runtime account should lack dangerous grants. Marker files should not be creatable or executable. Legitimate search, sorting and reporting should still return correct results.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Injection plus excess database privilege plus a writable code path equals RCE.</li><li>I fingerprint engine, account, grants and config before choosing an escalation feature.</li><li>I prove execution harmlessly, and I document each prerequisite for layered fixes.</li><li>Parameterisation, least privilege, disabled features and tier segmentation each break the chain.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

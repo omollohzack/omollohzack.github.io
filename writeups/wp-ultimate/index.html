@@ -1,20 +1,81 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WP Ultimate — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab WP Ultimate: WordPress plugin, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>WP Ultimate: Vulnerable WordPress Plugin to Admin — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab WP Ultimate: Vulnerable WordPress Plugin to Admin (WordPress enumeration and exploiting an outdated plugin to gain administrator access): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>WP Ultimate</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: WordPress plugin</p>
-<h2>What this lab teaches</h2><p>Plugins are code with admin reach. One outdated or vulnerable plugin can hand over the whole WordPress site.</p>
-<h2>How I approached it</h2><p>Chain weak plugin vulnerability into WP admin.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Enumerate plugins and versions, check known vulnerabilities, and keep the plugin list short and updated.</p>
-<h2>The lesson</h2><p>Update/remove plugins; least privilege.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/wp-ultimate">hackerdna.com/labs/wp-ultimate</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>WP Ultimate: Vulnerable WordPress Plugin to Admin</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: WordPress enumeration and exploiting an outdated plugin to gain administrator access · ~1492 words · Lab: <a href="https://hackerdna.com/labs/wp-ultimate">hackerdna.com/labs/wp-ultimate</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>WordPress runs a huge part of the web. That is its strength. It is also the problem. Core is maintained fairly well. Plugins are another story. Thousands of them. Quality varies a lot. One old or badly written plugin can give a stranger the whole site. In this lab I enumerate the WordPress install. I find the version, themes, users and plugins. Then I match one outdated plugin to a known flaw. The goal is admin access. From there an attacker can deface pages. Inject scripts. Or pivot into the hosting account. The defence is plain. Keep an inventory. Patch on time. Delete what I do not need. I only test the training site here.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Build a shortlist of outda</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Research the vulnerability</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Trigger the plugin flaw in</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Convert the flaw into admi</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Assess what admin access r</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Document the chain for the</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Confirm WordPress and fingerprint the installation</h3>
+<p>I confirm WordPress first. Generator tags, wp-content paths and login-page styling usually give it away. I fetch the homepage and the login page. I check headers and source. I note the core version if it is shown. Once I know it is WordPress, I know where to look. Plugin folders. Theme names. User archives. The REST API. Each one can leak detail to a visitor with no account.</p>
+<pre class="term"><code>curl -s http://TARGET/ | grep -i -E &#x27;generator|wp-content|wp-includes&#x27;
+curl -sI http://TARGET/wp-login.php</code></pre>
+<h3>Enumerate plugins, themes, and users</h3>
+<p>I enumerate plugins, themes and users. A scanner does this faster than manual probing. It checks plugin versions, readme files and author archives. It also looks for directory listings. I start passive, not aggressive. And I read the output with care. Banners can lie. A version from file hashes is stronger than a string someone may have edited.</p>
+<pre class="term"><code>wpscan --url http://TARGET/ --enumerate vp,vt,u --plugins-detection passive</code></pre>
+<h3>Check the REST API and XML-RPC surface</h3>
+<p>I check the REST API and XML-RPC. The REST API can list users, media and plugin namespaces with no login. XML-RPC is older. It has a history of brute-force amplification and pingback abuse. I query both. I learn which usernames exist. I learn which plugins register their own routes. I also see if the site restricted endpoints it does not need.</p>
+<pre class="term"><code>curl -s http://TARGET/wp-json/wp/v2/users
+curl -s http://TARGET/wp-json/ | head -c 1000</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Build a shortlist of outdated components</h3>
+<p>I list every plugin and theme with its version. Then I compare each one with current releases and vulnerability databases. I rank them. Outdated and reachable without login goes first. A flaw that needs a subscriber account is worth less. A flaw a stranger can trigger is worth more. In this lab one plugin is the intended weakness. But the ranking is the professional skill.</p>
+<pre class="term"><code>wpscan --url http://TARGET/ --enumerate vp --api-token &lt;your-own-token&gt;
+# Or manually compare versions from readme.txt files under /wp-content/plugins/</code></pre>
+<h3>2. Research the vulnerability before exploiting it</h3>
+<p>I read the advisory before I exploit anything. I check affected versions. I check what privileges are needed. I note the exact parameter or endpoint. I also note the payoff. File upload is not the same as option changes. Account creation is different again. If I understand the mechanism, I can adapt. Lab versions differ sometimes. I do not fire exploits blindly.</p>
+<pre class="term"><code>searchsploit wordpress &lt;plugin-name&gt;
+# Read the advisory; note affected versions and required access level.</code></pre>
+<h3>3. Trigger the plugin flaw in a controlled way</h3>
+<p>I send the crafted request from the advisory. I only change what the lab needs. Target address. Account details I am creating for myself. Then I watch the response. Status code. Redirect. Error text. They tell me if the vulnerable path ran. If it fails, I recheck the plugin version. I also check for a security plugin or server rule filtering me. I do not assume the flaw is absent.</p>
+<pre class="term"><code># Example shape only; adapt to the advisory for the lab plugin:
+curl -s -X POST http://TARGET/wp-admin/admin-ajax.php \
+  -d &#x27;action=&lt;vulnerable_action&gt;&amp;&lt;parameter&gt;=&lt;value&gt;&#x27;</code></pre>
+<h3>4. Convert the flaw into administrator access</h3>
+<p>The payoff depends on the bug. It may be a new admin account. It may be an existing account raised to admin. It may be an uploaded file I can run. Either way, I log in through the normal WordPress interface. I confirm the dashboard shows full admin menus. Coming through the front door is the point. Plugin flaws give persistence and control without noisy artefacts.</p>
+<pre class="term"><code># Log in at http://TARGET/wp-login.php with the lab account you created,
+# then open /wp-admin/users.php to confirm the Administrator role.</code></pre>
+<h3>5. Assess what admin access really grants</h3>
+<p>WordPress admin is powerful. I can edit theme files. Install plugins. Change site options. In practice that often means code execution on the server. Unless file editing is disabled. I inventory this. I do not exercise it in a destructive way. I check the theme editor. Plugin uploads. The site health screen. This impact check turns a lab result into a real risk statement.</p>
+<pre class="term"><code># In wp-admin: Tools -&gt; Site Health, Appearance -&gt; Theme File Editor,
+# Plugins -&gt; Add New. Note capabilities; do not modify the lab site.</code></pre>
+<h3>6. Document the chain for the report</h3>
+<p>I write the chain down. Plugin name. Vulnerable version. The request I sent. The access I got. Timestamps and screenshots where they help. A clear write-up lets a defender verify the issue. Apply the right update. Confirm the fix. It also protects me. My notes show I stayed inside the authorised lab.</p>
+<pre class="term"><code># Notes template:
+# Plugin / version / advisory / request / result / remediation</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>WordPress trusts plugins completely. That is the root of it. A plugin runs with core privileges. It can register unauthenticated AJAX actions. Process uploads. Write to the database. Yet plugin authors face no mandatory security review before release. So one missing capability check can expose the whole site. One missing nonce check can do the same. Admins delay updates. They forget dormant plugins. Known flaws stay open for months after a patch ships. Attackers automate this. They scan many sites. They fingerprint plugin versions from readme files. Then they fire the matching exploit. The defence is not exotic. Inventory. Automatic updates. Delete unused plugins and themes. Do not just deactivate them. Every plugin is extra attack surface. It must justify being there. This also scales badly. Hosting fleets. Multisite networks. Staging copies on forgotten subdomains. Backups restored with old components inside. So I keep a software list. I watch changelogs and vulnerability feeds. I test updates on staging. I snapshot before big upgrades. I monitor file integrity. I only download extensions from reputable places. I check the publisher. I look at permissions. Nulled premium plugins are a trap. They often hide backdoors, miners, spam injectors or credential harvesters. Routine hygiene beats panic. It shrinks the window from months to hours.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I do not trust a scanner version guess alone. I confirm it in the readme or file hashes. Otherwise I may exploit the wrong flaw.</li><li>Aggressive enumeration can lock accounts. It can trip a web application firewall too. Passive detection is often enough. I start there.</li><li>Deactivating a vulnerable plugin is not safety. Its files may still sit on disk. They may still be web-accessible and exploitable.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Update or remove the vulnerable plugin</h3>
+<p>I update the plugin now. Or I remove it if it is abandoned or not needed. I turn on automatic updates for plugins and themes. I also review the inventory every month. Forgotten components age quietly. Then one day they are known-vulnerable on a live site.</p>
+<pre class="term"><code># wp-cli on your own site:
+wp plugin update --all
+wp plugin delete &lt;unused-plugin&gt;</code></pre>
+<h3>Reduce what an admin compromise can do</h3>
+<p>I reduce what admin compromise can do. I disable theme and plugin file editors. I limit plugin installation to a few trusted admins. I enforce strong passwords and multi-factor authentication. This does not fix a plugin bug. But it raises the cost of turning a foothold into server code execution.</p>
+<pre class="term"><code># wp-config.php
+define(&#x27;DISALLOW_FILE_EDIT&#x27;, true);</code></pre>
+<h3>Hide easy enumeration wins</h3>
+<p>I hide the easy enumeration wins. I block user enumeration through author archives and the REST API where public user data is not needed. I disable XML-RPC if nothing depends on it. I remove version disclosure from headers and readme files. Obscurity is not patching. But it denies scanners their cheapest signals.</p>
+<pre class="term"><code># Example nginx rule for your own server:
+# location = /xmlrpc.php { deny all; }</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I update the plugin in a staging copy. I replay the original crafted request. It should be rejected. Then I rescan. The component should no longer report as vulnerable.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>WordPress core is rarely the weakest link. Outdated third-party plugins are the usual way in.</li><li>Enumeration turns a generic site into a specific target. Versions, users and endpoints give me testable facts.</li><li>WordPress admin usually means code execution. Unless file editing is disabled and uploads are controlled.</li><li>Patching, automatic updates and deleting unused plugins beat security theatre. Every time.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

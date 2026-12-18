@@ -1,20 +1,109 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Pickle Jar — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab Pickle Jar: pickle deserialization, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<meta name="description" content="Detailed writeup of the HackerDNA lab Pickle Jar (Python pickle deserialization, remote code execution, and privilege escalation): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
 <h1>Pickle Jar</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: pickle deserialization</p>
-<h2>What this lab teaches</h2><p>Python pickle is code execution by design: unpickling runs whatever the object says. Uploading a crafted pickle to a service that loads it is a shell.</p>
-<h2>How I approached it</h2><p>Upload crafted pickle whose load executes code; escalate to root.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Craft a pickle whose __reduce__ runs a command, deliver it through the upload/import path, and confirm with a harmless marker first.</p>
-<h2>The lesson</h2><p>Never unpickle untrusted data.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/pickle-jar">hackerdna.com/labs/pickle-jar</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Python pickle deserialization, remote code execution, and privilege escalation · ~1608 words · Lab: <a href="https://hackerdna.com/labs/pickle-jar">hackerdna.com/labs/pickle-jar</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>Okay, this one is simple once you see it. Pickle is not a data format like JSON. It rebuilds Python objects. That is the whole job it was made for.</p>
+<p>So if a site takes a value from me and passes it to pickle.loads, I am not sending data anymore. I am sending instructions. The server follows them while it rebuilds the object. That happens before the app checks any field.</p>
+<p>In this lab I look for where saved state comes from the client. A cookie. A profile import. A saved file. Then I prove I can run a harmless command, I check who I am running as, and I look for the local way up to higher privilege.</p>
+<p>The same idea shows up in Java, PHP, Ruby and .NET. Different names, same mistake. The fix is also the same. Use JSON with a strict schema. Sign anything that must go to the client and come back. And run the parser as a low user, so one bug does not give away the whole machine.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Build a harmless proof obj</text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Deliver through the intend</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Choose a reliable confirma</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Stabilise access in the la</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Enumerate for privilege es</text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Escalate through the inten</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Map stateful features</h3>
+<p>I start by using the site normally. I look for anything that saves and restores state. Remember-me cookies. Profile imports. A saved cart. A restore tool for admins. That is where this bug likes to hide. I write down the parameter name and the encoding. Then I change one harmless field and watch what changes in the value. If the structure is predictable, it is probably not signed.</p>
+<pre class="term"><code>curl -s -i http://TARGET/ | head -n 50
+# In browser dev tools: Application &gt; Cookies / Local Storage
+# Save a baseline request for comparison</code></pre>
+<h3>Fingerprint the serialization format</h3>
+<p>I decode the value on my own machine first. I do not send anything yet. Pickle data often starts with a protocol marker. You can also see module and class names in plain text. JSON starts with a brace. A signed token usually has a separator in it. This one check tells me a lot. It also keeps my probing quiet.</p>
+<pre class="term"><code>python3 - &lt;&lt;&#x27;PY&#x27;
+import base64, binascii
+value = &#x27;PASTE_LAB_VALUE_HERE&#x27;
+raw = base64.b64decode(value + &#x27;=&#x27; * (-len(value) % 4))
+print(raw[:80])
+print(binascii.hexlify(raw[:16]))
+PY</code></pre>
+<h3>Confirm the trust boundary</h3>
+<p>Then I send the original value back. It should work. After that I change one character and send it again. I compare the status code and the error. If the error talks about unpickling or opcodes, the server parsed before it checked anything. If tampering fails cleanly, there is a signature. That is what a fixed app should do.</p>
+<pre class="term"><code>curl -s -i http://TARGET/profile -H &#x27;Cookie: state=ORIGINAL_VALUE&#x27;
+curl -s -i http://TARGET/profile -H &#x27;Cookie: state=TAMPERED_VALUE&#x27;</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Build a harmless proof object locally</h3>
+<p>I build the proof on my own machine. I do not guess in the browser. A class with __reduce__ tells pickle what to call, and with what arguments, during loads. So rebuilding the object is already running code. I start with id. It is harmless. The output is easy to recognise. Then I encode it the same way the app expects.</p>
+<pre class="term"><code>python3 - &lt;&lt;&#x27;PY&#x27;
+import pickle, base64, os
+class Proof:
+    def __reduce__(self):
+        return (os.system, (&#x27;id &gt; /tmp/pickle-proof.txt&#x27;,))
+print(base64.b64encode(pickle.dumps(Proof())).decode())
+PY</code></pre>
+<h3>2. Deliver through the intended parameter</h3>
+<p>I send it through the same field I found in recon. Cookie, form field, upload slot, whatever it was. Everything else stays the same. One change at a time. Then I watch the status and the timing. But silence does not mean it failed. os.system output often goes to the server log, not to my response. A proof file is better evidence.</p>
+<pre class="term"><code>curl -s -i http://TARGET/profile \
+  -H &#x27;Cookie: state=ENCODED_PROOF_VALUE&#x27;</code></pre>
+<h3>3. Choose a reliable confirmation channel</h3>
+<p>If I see no output, I need another way to confirm. In the lab that can be a callback. Or a marker file in a place the app later shows me. I want clear proof with the smallest change. I also note how long it took and which user ran it. That user decides my next steps. It also decides how bad the bug really is.</p>
+<pre class="term"><code>id; hostname; pwd
+ls -la /tmp/pickle-proof.txt 2&gt;/dev/null; cat /tmp/pickle-proof.txt 2&gt;/dev/null</code></pre>
+<h3>4. Stabilise access in the lab shell</h3>
+<p>Once execution is proven, I get a proper shell through what the lab allows. Then I upgrade the terminal. Job control works. Tab completion works. Full-screen tools behave. A stable shell stops half-finished commands. It also stops me killing the service by accident. And before any privileged step, I check I am still on TARGET.</p>
+<pre class="term"><code>python3 -c &#x27;import pty; pty.spawn(&quot;/bin/bash&quot;)&#x27;
+# Ctrl-Z, then: stty raw -echo; fg
+ export TERM=xterm; stty rows 40 columns 140</code></pre>
+<h3>5. Enumerate for privilege escalation</h3>
+<p>Now I look around, in order. Who am I. Which groups. What sudo allows. Writable paths. Cron jobs. Capabilities. SUID binaries. I read config only where the lab allows it. I am looking for the intended seam. A root script I can write to. A sudo rule for an editor. A service reading files from a writable folder. I do not run broad exploit suggester scripts blindly.</p>
+<pre class="term"><code>id; groups; sudo -l 2&gt;/dev/null
+find / -perm -4000 -type f 2&gt;/dev/null | head -n 50
+getcap -r /usr/bin /bin 2&gt;/dev/null; ls -la /etc/cron* 2&gt;/dev/null</code></pre>
+<h3>6. Escalate through the intended seam</h3>
+<p>I use the seam I actually verified. Not a kernel exploit. If sudo allows a pager or an editor, the shell escape is documented behaviour. The problem is the excess privilege, not the editor. If a root cron job runs a script I can write to, I add a harmless proof command. Then I wait. Then I remove my change. I record id before and after. That shows the boundary I crossed.</p>
+<pre class="term"><code>sudo -l
+# Example only if the lab rule permits a pager:
+# sudo /usr/bin/less /var/log/lab.log  then type: !id</code></pre>
+<h3>7. Clean up and preserve evidence</h3>
+<p>At the end I clean up. Proof files go. Modified scripts go back to how they were. I write down the time, the payload shape, the parameter, the user it ran as, and the escalation rule. Leftover markers confuse retesting. They can also look like persistence. A good writeup lets a defender repeat this in a fresh lab, apply the fix, and see the same payload rejected.</p>
+<pre class="term"><code>rm -f /tmp/pickle-proof.txt
+id; hostname; date -u</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Pickle is a small stack-based machine for rebuilding objects. Its opcode stream can name a callable and give it arguments. __reduce__ is normal inside a trusted process. Across a network, it is code execution by design. That is the root of it.</p>
+<p>Signing does not save you if the check happens after loads. By then the code already ran. Filtering class names is also weak. There are too many standard library callables to chain into file access or a command.</p>
+<p>Unsafe YAML loaders, Java native serialization and PHP unserialize with magic methods all work the same way. So my rule is simple. Treat a serialized blob as code. Unless the format is data-only, the schema is strict, and the signature is checked before parsing.</p>
+<p>The service account matters too. A low user, a read-only filesystem and no outbound network would have contained this. The parser would still be unsafe. But the damage stops there. I also check the quiet places people forget. Queues. Caches. RPC. Plugin loaders. Model files and checkpoints. A lot of machine-learning files carry pickle inside, under a harmless name.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>I do not start with a reverse shell. If it fails, I learn nothing. Was it the deserialization, the encoding, or the network. I prove it with id first.</li><li>Wrong wrapper, right payload. The app may want base64, URL encoding, hex, or a signed wrapper. A correct pickle in the wrong wrapper looks like a patched server.</li><li>I check sudo, cron, capabilities and writable root scripts before kernel exploits. In most labs that is the intended path. It is also the safer one.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Replace pickle with data-only JSON</h3>
+<p>I replace pickle with JSON. Named fields. Types. Length limits. Allowed values. Then I parse with json.loads and validate before I use anything. JSON cannot name a callable. It cannot rebuild an arbitrary class. The worst a client can send is invalid data, and my validator rejects it. Old stored blobs get migrated on the server. I do not accept legacy pickle from clients.</p>
+<pre class="term"><code>import json
+state = json.loads(raw)
+assert isinstance(state.get(&#x27;theme&#x27;), str) and len(state[&#x27;theme&#x27;]) &lt; 32</code></pre>
+<h3>Sign client-held state before parsing</h3>
+<p>If state must go to the browser and come back, I keep it small. I protect it with an HMAC or authenticated encryption. The key stays on the server. I verify the tag in constant time before any parser touches the payload. Expiry and purpose go inside the signed data. And base64 is not protection. It is only encoding.</p>
+<pre class="term"><code>import hmac, hashlib
+tag = hmac.new(KEY, payload, hashlib.sha256).hexdigest()
+assert hmac.compare_digest(tag, supplied_tag)  # before parsing</code></pre>
+<h3>Contain the parser</h3>
+<p>I run the worker as its own low user. Read-only filesystem. No sudo. Restricted egress. Resource limits. Then I add tests. Malicious pickle, oversized JSON, wrong types, sent to every import endpoint. I also alert on deserialization errors. They often mean someone is probing. Containment turns a critical bug into a contained incident.</p>
+<pre class="term"><code># systemd unit sketch
+User=appworker
+ProtectSystem=strict
+NoNewPrivileges=true
+PrivateTmp=true</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>I retest in a fresh lab. I replay the original proof payload. It should be rejected before anything runs. No proof file should appear. Normal profile save and restore should still work. And the log should show a validation failure, not a stack trace with command output in it.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>pickle.loads on untrusted input is remote code execution. By design, not by accident.</li><li>I prove it harmlessly first. Then I check identity before I try to escalate.</li><li>JSON with a strict schema, plus signed state, removes the object graph completely.</li><li>The service account decides if a parser bug stays a bug, or becomes the whole host.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>

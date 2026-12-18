@@ -1,20 +1,89 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AlVault — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
-<meta name="description" content="Writeup of the HackerDNA lab AlVault: hidden tool + SSH privesc, approach, lesson and defence.">
-<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.7}
-.wrap{max-width:760px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2rem;line-height:1.2;letter-spacing:-.02em}
-h2{margin-top:2em;font-size:1.15rem;color:#b18cff}.meta{color:#a1a1a6;font-size:.92rem}
-a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}li{margin:.4em 0}
+<title>Alvault — HackerDNA Writeup | Odiwuor Zacharia Omollo</title>
+<meta name="description" content="Detailed writeup of the HackerDNA lab Alvault (Hidden administrative tool discovery and SSH privilege escalation): reconnaissance, step-by-step exploitation with commands, root-cause analysis and remediation.">
+<link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png"><style>body{background:#050508;color:#f5f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Inter,Roboto,sans-serif;margin:0;line-height:1.75}
+.wrap{max-width:800px;margin:0 auto;padding:48px 24px 80px}h1{font-size:2.1rem;line-height:1.2;letter-spacing:-.02em}
+h2{margin-top:2.2em;font-size:1.3rem;color:#b18cff}h3{margin-top:1.6em;font-size:1.05rem}
+.meta{color:#a1a1a6;font-size:.92rem}a{color:#b18cff;text-decoration:none}a:hover{text-decoration:underline}
+li{margin:.45em 0}pre{background:#0d0d14;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:16px 18px;overflow-x:auto;font-size:.86rem;line-height:1.55}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}.term{border-left:3px solid #b18cff}
 .card{border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:18px 20px;margin:12px 0;background:rgba(255,255,255,.03)}
-.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}</style></head><body><div class="wrap">
+.callout{border:1px solid rgba(177,140,255,.4);border-radius:14px;padding:16px 20px;background:rgba(177,140,255,.07);margin:20px 0}
+.foot{color:#a1a1a6;font-size:.88rem;margin-top:3em;border-top:1px solid rgba(255,255,255,.1);padding-top:1em}
+nav.toc{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:14px 22px}</style></head><body><div class="wrap">
 <p class="meta"><a href="/writeups/">← All HackerDNA writeups</a></p>
-<h1>AlVault</h1>
-<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert · Topic: hidden tool + SSH privesc</p>
-<h2>What this lab teaches</h2><p>Hidden admin tools and unlinked endpoints are still reachable. Obscurity delays discovery; it does not authenticate anyone.</p>
-<h2>How I approached it</h2><p>Find hidden tool, read blocked file, climb to root over SSH.</p>
-<p>I worked the way I work every lab: recon first, then the smallest test that proves the weakness, then using that access carefully to reach the flag. When something failed I read the error, checked exactly what the server received, and changed one thing at a time instead of guessing. That discipline matters more than any single payload, because it tells you which change actually worked.</p>
-<p>Enumerate paths and ports, read what the hidden tool exposes, and reuse found credentials or keys for SSH.</p>
-<h2>The lesson</h2><p>Hidden is not secured.</p>
-<h2>Defence</h2><p>Fix the root cause, not the symptom: validate and authorise on the server, use allowlists and parameterised queries where they apply, sign anything the client carries, and give every account and service the least privilege it needs. Then re-test the same attack and confirm it now fails. A fix you have not re-tested is a hope, not a fix.</p>
-<p class="foot">Lab: <a href="https://hackerdna.com/labs/alvault">hackerdna.com/labs/alvault</a>. Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a></p>
+<h1>Alvault</h1>
+<p class="meta">HackerDNA lab writeup by Odiwuor Zacharia Omollo (@omollohzack) · Kenya #2, Expert, 7,600 XP · Topic: Hidden administrative tool discovery and SSH privilege escalation · ~1489 words · Lab: <a href="https://hackerdna.com/labs/alvault">hackerdna.com/labs/alvault</a></p>
+<div class="callout"><strong>Scope:</strong> solved in HackerDNA's authorised training environment. Commands below use placeholders such as <code>TARGET</code> and are shown to explain the technique; no flags, passwords or secrets from the lab are included. Only test systems you own or are explicitly authorised to test.</div>
+<nav class="toc"><strong>Contents</strong><ol><li><a href="#overview">Overview</a></li><li><a href="#recon">Reconnaissance</a></li><li><a href="#steps">Step-by-step walkthrough</a></li><li><a href="#why">Why the vulnerability works</a></li><li><a href="#pitfalls">Pitfalls I hit</a></li><li><a href="#fix">Remediation</a></li><li><a href="#verify">Verifying the fix</a></li><li><a href="#takeaways">Key takeaways</a></li></ol></nav>
+<h2 id="overview">Overview</h2><p>Alvault is about following faint trails. A service looks minimal on the surface. Underneath sits an administrative tool, a backup utility, a debug endpoint, or a forgotten script. That tool leaks the credential or key I need for SSH. Then a local misconfiguration completes the climb to root.</p>
+<p>This lab rewards systematic enumeration over lucky guessing. I fingerprint open ports. I crawl web content. I brute-force directories responsibly, inside lab limits. I read robots and sitemap hints. I check page source and JavaScript for forgotten routes. I correlate usernames across services.</p>
+<p>Once the hidden tool gives me access material, I validate it over SSH. I enumerate the local system. I escalate through the intended seam. A sudo rule, a writable script, a group membership. Every step uses TARGET placeholders and lab-only credentials.</p>
+<p>Defensively, the point is clear. Obscurity is not access control. Admin tools need authentication, network restriction, and removal when unused. SSH needs key hygiene and least privilege. Asset inventory must find forgotten endpoints before attackers do. Hidden does not mean safe. It means unmonitored.</p>
+<h2>Attack flow at a glance</h2><svg viewBox="0 0 760 392" width="100%" role="img" aria-label="Attack flow diagram"><rect x="130" y="10" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="38" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">1. Enumerate directories and </text><line x1="380" y1="54" x2="380" y2="72" stroke="#b18cff" stroke-width="2"/><polygon points="374,66 386,66 380,72" fill="#b18cff"/><rect x="130" y="72" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="100" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">2. Inspect the hidden tool ca</text><line x1="380" y1="116" x2="380" y2="134" stroke="#b18cff" stroke-width="2"/><polygon points="374,128 386,128 380,134" fill="#b18cff"/><rect x="130" y="134" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="162" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">3. Extract access material</text><line x1="380" y1="178" x2="380" y2="196" stroke="#b18cff" stroke-width="2"/><polygon points="374,190 386,190 380,196" fill="#b18cff"/><rect x="130" y="196" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="224" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">4. Validate SSH access</text><line x1="380" y1="240" x2="380" y2="258" stroke="#b18cff" stroke-width="2"/><polygon points="374,252 386,252 380,258" fill="#b18cff"/><rect x="130" y="258" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="286" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">5. Enumerate local privilege </text><line x1="380" y1="302" x2="380" y2="320" stroke="#b18cff" stroke-width="2"/><polygon points="374,314 386,314 380,320" fill="#b18cff"/><rect x="130" y="320" width="500" height="44" rx="10" fill="rgba(177,140,255,.12)" stroke="#b18cff"/><text x="380" y="348" text-anchor="middle" fill="#f5f5f7" font-size="15" font-family="sans-serif">6. Escalate through the inten</text></svg>
+<h2 id="recon">Reconnaissance</h2>
+<p>I start by looking. What is open. What is answering. What can I control. That way I am not guessing. Every request after this has a reason.</p>
+<h3>Scan ports and fingerprint services</h3>
+<p>I run a service scan against TARGET. Which ports answer. What versions claim to run. Whether SSH, web and database services coexist. I note unusual high ports. Admin panels like to live there. A port map frames the rest of enumeration. Hidden tools often sit on alternate ports or virtual hosts, not on the main site.</p>
+<pre class="term"><code>nmap -sV -sC TARGET
+curl -s -I http://TARGET/</code></pre>
+<h3>Crawl and read the visible site</h3>
+<p>I fetch the homepage, robots.txt, the sitemap and linked assets. Then I read HTML comments, JavaScript files and metadata. Route names, usernames, TODO notes, API bases. Developers leave breadcrumbs in client code, because the browser must know the endpoints. Forgotten tools stay linked from old pages, or referenced in scripts, long after navigation removed them.</p>
+<pre class="term"><code>curl -s http://TARGET/robots.txt
+curl -s http://TARGET/ | grep -iE &#x27;admin|tool|backup|debug|TODO&#x27; | head</code></pre>
+<h3>Prepare directory enumeration</h3>
+<p>I choose a wordlist that fits the technology. I set a polite rate, so the lab service stays responsive. I plan for common extensions and backup suffixes. And I record baseline responses for paths that do not exist, including soft-404 behaviour, where every URL returns 200. Without a baseline, enumeration results are noise. Noise wastes the session.</p>
+<pre class="term"><code>curl -s -o /dev/null -w &#x27;%{http_code} %{size_download}\n&#x27; http://TARGET/does-not-exist-lab</code></pre>
+<h2 id="steps">Step-by-step walkthrough</h2>
+<p>So here is how I did it, step by step. I change one thing at a time. Then I check the response. If it failed, I want to know why before I try the next thing.</p>
+<h3>1. Enumerate directories and files</h3>
+<p>I run content discovery against TARGET with a focused wordlist. I filter by status and size against my soft-404 baseline. I look for admin, vault, backup, console, manager, tools and versioned paths. Plus backup files. .bak, .old, .zip, .sql. I save results to a file, so candidates get revisited methodically. Not from memory.</p>
+<pre class="term"><code>gobuster dir -u http://TARGET -w /usr/share/wordlists/dirb/common.txt -t 20
+# Or ffuf with -mc filtering matched to your baseline</code></pre>
+<h3>2. Inspect the hidden tool carefully</h3>
+<p>I open the discovered tool and work out what it does before submitting anything. File browser, backup downloader, log viewer, command runner, credential vault. I read its parameters, forms and error messages. I test with harmless values. Understanding the intended function reveals the abuse path. Path traversal in a download parameter. Unauthenticated export of configuration. That kind of thing.</p>
+<pre class="term"><code>curl -s http://TARGET/HIDDEN_TOOL_PATH | head -n 60</code></pre>
+<h3>3. Extract access material</h3>
+<p>I use the tool weakness to get the lab credential, private key, config file or user list it protects. If it allows file read, I target app configuration and SSH-related files, inside lab scope. If it exports backups, I download and inspect the archive locally. I record exactly which request yielded the material. And I protect recovered keys with restrictive permissions immediately.</p>
+<pre class="term"><code>chmod 600 recovered_lab_key
+ls -la; file recovered_lab_key</code></pre>
+<h3>4. Validate SSH access</h3>
+<p>I identify the username from configuration, page content or key comments. Then I log in to TARGET over SSH with the recovered material. I confirm identity, groups, home directory and shell. I note if it is a human account or a service account. If a password is involved, I use only the lab credential I recovered. I do not spray passwords across accounts.</p>
+<pre class="term"><code>ssh -i recovered_lab_key labuser@TARGET
+id; groups; hostname; pwd</code></pre>
+<h3>5. Enumerate local privilege boundaries</h3>
+<p>I collect sudo rights, SUID binaries, capabilities, cron jobs, writable root-owned files, and group memberships like docker or adm. Readable configuration too, within scope. These labs often pair a low-privilege SSH account with one deliberate seam. So I verify candidates one by one. Shell history and environment only where authorised. They may reveal the intended path, or reused credentials.</p>
+<pre class="term"><code>sudo -l 2&gt;/dev/null; id
+find / -perm -4000 -type f 2&gt;/dev/null
+getcap -r /usr/bin 2&gt;/dev/null; ls -la /etc/cron* 2&gt;/dev/null</code></pre>
+<h3>6. Escalate through the intended seam</h3>
+<p>I apply the verified seam. A sudo program with a shell escape. A root cron job running a writable script. Docker group membership. A capability on an interpreter. I prove root with id. Then I reverse any modifications, like appended cron commands. I avoid kernel exploits and broad suggester scripts when a configuration seam explains the lab design.</p>
+<pre class="term"><code>sudo -l
+# Use only the specific rule or writable file you verified, then: id</code></pre>
+<h3>7. Clean up and map the full chain</h3>
+<p>I remove downloaded archives and recovered keys from shared locations. I remove files created during escalation. Then I document the chain. Discovery method, tool weakness, credential source, SSH account, escalation seam. Each link has a different owner. Web deployment, identity management, system administration. Partial fixes leave the vault reachable by another route.</p>
+<pre class="term"><code># Chain: content discovery -&gt; hidden tool -&gt; credential -&gt; SSH -&gt; seam -&gt; root</code></pre>
+<h2 id="why">Why the vulnerability works</h2><p>Forgotten functionality escapes the controls applied to visible features. That is the whole mechanism.</p>
+<p>The main app may have authentication, patching and logging. An old admin script, deployed for debugging, has none of that. It is protected only by an unguessable-looking URL. Wordlists and source leaks reveal those URLs every day.</p>
+<p>Once the tool discloses a credential or key, SSH converts web exposure into host access. Local privilege misconfigurations finish the job. This mirrors real incidents. Exposed backup tools. Management consoles. Debug endpoints on internet-facing servers.</p>
+<p>Defence starts with inventory. Know every route, port and virtual host you publish. Remove admin tools, or authenticate them. Restrict them by network. Scan your own estate with the same wordlists attackers use.</p>
+<p>SSH gets unique keys per person and service. Password login off where feasible. Alerts on new keys. Locally, minimal sudo, safe cron ownership and reviewed group memberships. A single low-privilege account should not be a root account in waiting.</p>
+<p>Ownership is where this usually dies. Shadow services appear during migrations, vendor trials, incident workarounds and hackathons. Then they linger, without owners, patching or monitoring. So every administrative surface gets an owner, an expiry date, a data classification and a decommissioning checklist. When ownership and observability are clear, hidden tools become managed tools.</p>
+<h2 id="pitfalls">Pitfalls I hit</h2><ul><li>Directory brute-force at maximum threads, with no soft-404 baseline. Thousands of false positives. Possibly a knocked-over lab service too.</li><li>Downloading a backup or key and forgetting its permissions. SSH rejects it. Worse, a copy sits in a shared folder.</li><li>Treating the hidden tool as the whole finding. SSH credential hygiene and the local seam turned discovery into root. I report all of it.</li></ul>
+<h2 id="fix">Remediation</h2>
+<p>Now the fix. Blocking one payload is not a fix. You remove the root cause. This is what I would change, in order.</p>
+<h3>Remove or protect administrative tools</h3>
+<p>I delete unused tools from production. Necessary ones get strong authentication, authorisation, audit logging, and network allowlisting or VPN access. I never rely on obscure paths. The tool inventory goes into deployment checklists, so debug utilities cannot ride along with a release unnoticed.</p>
+<pre class="term"><code># Checklist: inventory routes -&gt; remove unused -&gt; auth + allowlist -&gt; log use</code></pre>
+<h3>Harden SSH and credential storage</h3>
+<p>I use unique SSH keys per user and service. Password authentication off where possible. Private keys live only on the client, with passphrases. Credentials never sit in web-accessible configuration or backups. I rotate any key the tool exposed, review authorized_keys files, and alert on SSH logins from new sources.</p>
+<pre class="term"><code>chmod 600 ~/.ssh/id_ed25519
+# sshd_config: PasswordAuthentication no  (where key access is assured)</code></pre>
+<h3>Tighten local privilege and self-scan</h3>
+<p>I audit sudoers, cron ownership, SUID binaries, capabilities and powerful groups like docker. Standing privileges that are not required come out. I run scheduled content-discovery and port scans against my own estate, compare against the approved inventory, and alert on new routes or services. Forgotten endpoints should be found by owners first.</p>
+<pre class="term"><code>sudo -l -U labuser; getent group docker
+nmap -sV TARGET  # compare against approved service inventory</code></pre>
+<h2 id="verify">Verifying the fix</h2><p>The hidden tool should return 401, 403 or 404 to unauthenticated requests, and stay absent from content-discovery results. The recovered credential or key should no longer authenticate over SSH. The low-privilege account should show no sudo, cron, capability or group seam. Legitimate administration should still work through the approved path.</p>
+<h2 id="takeaways">Key takeaways</h2><ul><li>Obscure URLs are not access control. Wordlists and source breadcrumbs find hidden tools.</li><li>I baseline soft-404 behaviour before content discovery, so results are signal, not noise.</li><li>A leaked key, plus SSH, plus one local seam, converts web exposure into root.</li><li>Inventory, remove or authenticate admin tools, harden SSH, and self-scan continuously.</li></ul>
+<p class="foot">Educational writeup of a legal training lab on HackerDNA, solved in its authorised environment. No flags or secrets included. More writeups: <a href="/writeups/">omollohzack.github.io/writeups</a> · Certificate: <a href="https://hackerdna.com/certificates/achievement/0dab2c27-ed07-4b0f-b2b1-e139ded98fb1">HackerDNA Certificate of Achievement</a></p>
 </div></body></html>
