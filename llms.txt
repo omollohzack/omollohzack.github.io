@@ -1,4 +1,4 @@
-# Odiwuor Zacharia Omollo (Lordgrim)
+# Odiwuor Zacharia Omollo (Omolloh Zack, @omollohzack)
 
 > AI Engineer & Full-Stack Developer based in Nairobi, Kenya. Builds LLM applications, AI agents and open-source software with Python and TypeScript. Research focus: persistent autonomous agents and device interoperability. Publishes his results openly, including negative ones.
 
@@ -30,3 +30,6 @@
 - [LinkedIn](https://www.linkedin.com/in/odiwuor-zacharia)
 - [dev.to](https://dev.to/omollohzack)
 - [Academia.edu](https://independent.academia.edu/OmollohZack)
+- [ORCID](https://orcid.org/0009-0000-5988-0039)
+- [Wikidata](https://www.wikidata.org/wiki/Q142352956)
+- [Kaggle](https://www.kaggle.com/omollohzack)
